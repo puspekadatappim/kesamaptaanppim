@@ -13,10 +13,12 @@ const META_KEYS = ['periode', 'tanggal', 'kota', 'koordinator', 'nip'];
 const SAVE_DELAY_MS = 600;
 const BULK_CHUNK = 100;
 const SESSION_KEY = 'kesamaptaan-session';
+const APP_VERSION = (document.querySelector('meta[name="app-version"]') || {}).content || '';
+const UPDATE_CHECK_MS = 60000;
 const KID_KEY = 'kesamaptaan-kid';
 
 const S = {
-  session: null, kegiatan: new Map(), kid: null, v: null, loaded: false, peserta: new Map(), pending: new Map(), inflight: new Set(), timers: new Map(),
+  session: null, kegiatan: new Map(), kid: null, v: null, loaded: false, peserta: new Map(), pending: new Map(), sending: new Map(), saved: new Map(), localAt: new Map(), inflight: new Set(), timers: new Map(),
   tab: 'rekap', materi: 'push', editId: null, keys: {}, master: null, picked: new Set(), pollTimer: null, layarKode: null, polling: false,
 };
 const isAdmin = () => S.session && S.session.role === 'admin';
@@ -60,7 +62,18 @@ function showError(e) {
 }
 
 /* ---------- data peserta ---------- */
-const effective = (id) => ({ id, ...S.peserta.get(id), ...(S.pending.get(id) || {}) });
+const effective = (id) => ({ id, ...S.peserta.get(id), ...(S.sending.get(id) || {}), ...(S.pending.get(id) || {}) });
+/** Data server menggantikan data lokal, kecuali baris yang baru disimpan dari perangkat ini dan server belum memuatnya. */
+function mergeServer(rows) {
+  const next = new Map(rows.map((p) => [p.id, p]));
+  S.localAt.forEach((t, id) => {
+    const srv = next.get(id);
+    const mine = S.peserta.get(id);
+    if (srv && mine && (srv.updatedAt || 0) < t) next.set(id, mine);
+    else S.localAt.delete(id);
+  });
+  return next;
+}
 function semua() {
   return [...S.peserta.keys()].map(effective).sort((a, b) => natural(a.gelombang, b.gelombang) || natural(a.noDada, b.noDada) || byProdiNama(a, b));
 }
@@ -81,7 +94,7 @@ async function poll() {
     const res = await Api.call('peserta.list', { pin: pin(), kegiatanId: kid, v: S.v });
     if (kid !== S.kid) return;
     S.v = res.v;
-    if (!res.unchanged) { S.peserta = new Map(res.peserta.map((p) => [p.id, p])); onData(); }
+    if (!res.unchanged) { S.peserta = mergeServer(res.peserta); onData(); }
     if (!S.loaded) { S.loaded = true; onData(); }
     if ($('#banner').textContent.startsWith('Koneksi')) showBanner('');
     setSync();
@@ -99,8 +112,12 @@ function startPolling(fn) {
 }
 function refreshNow() { S.v = null; poll(); }
 
+function refreshCard(id) {
+  $$('.card[data-id]').filter((c) => c.dataset.id === id).forEach(patchCard);
+}
 function queue(id, field, value) {
   S.pending.set(id, { ...(S.pending.get(id) || {}), [field]: value });
+  S.saved.set(id, 'saving');
   clearTimeout(S.timers.get(id));
   S.timers.set(id, setTimeout(() => flush(id), SAVE_DELAY_MS));
   setSync();
@@ -109,21 +126,27 @@ async function flush(id) {
   if (S.inflight.has(id)) { S.timers.set(id, setTimeout(() => flush(id), 300)); return; }
   const patch = S.pending.get(id);
   if (!patch) return;
+  S.sending.set(id, patch);
   S.pending.delete(id);
   S.inflight.add(id);
   setSync();
   try {
     const res = await Api.call('peserta.update', { pin: pin(), kegiatanId: S.kid, id, patch });
     S.peserta.set(id, res.peserta);
+    S.localAt.set(id, res.peserta.updatedAt || Date.now());
+    if (!S.pending.has(id)) S.saved.set(id, 'saved');
   } catch (e) {
+    S.pending.set(id, { ...patch, ...(S.pending.get(id) || {}) });
+    S.saved.set(id, 'error');
     if (e.code === 'network' || e.code === 'busy' || e.code === 'http') {
-      S.pending.set(id, { ...patch, ...(S.pending.get(id) || {}) });
       S.timers.set(id, setTimeout(() => flush(id), 3000));
       showBanner('Belum tersimpan karena koneksi. Akan dicoba lagi otomatis.');
     } else showError(e);
   } finally {
+    S.sending.delete(id);
     S.inflight.delete(id);
     setSync();
+    refreshCard(id);
   }
 }
 const chunks = (arr, n) => Array.from({ length: Math.ceil(arr.length / n) }, (_, i) => arr.slice(i * n, i * n + n));
@@ -222,37 +245,30 @@ function cardA(p) {
   return `<article class="card" data-id="${esc(p.id)}">${whoHtml(p)}<div class="ctl">
     <div class="step"><button type="button" data-step="-1" aria-label="Kurangi putaran ${esc(p.nama)}">−</button>${inputHtml('lariPutaran', p, 'Putaran')}<button type="button" data-step="1" aria-label="Tambah putaran ${esc(p.nama)}">+</button></div>
     ${inputHtml('lariLebih', p, 'Kelebihan jarak')}</div>
-    <div class="res"><span class="v" data-o="nA"></span><small data-o="meter"></small></div></article>`;
+    <span class="sv" data-sv></span></article>`;
 }
-const headA = () => '<div class="cards-head"><span>Peserta</span><span class="hc"><span class="h-step">Putaran</span><span class="h-in">Lebih (m)</span></span><span class="h-res">Nilai</span></div>';
+const headA = () => '<div class="cards-head"><span>Peserta</span><span class="hc"><span class="h-step">Putaran</span><span class="h-in">Lebih (m)</span></span><span class="h-res"></span></div>';
 const B_LABEL = { pushUp: 'Push up', sitUp: 'Sit up', shuttle: 'Shuttle (dtk)' };
-const B_OUT = { pushUp: 'nPush', sitUp: 'nSit', shuttle: 'nShuttle' };
 function bFields() { return { push: ['pushUp'], sit: ['sitUp'], shuttle: ['shuttle'], all: ['pushUp', 'sitUp', 'shuttle'] }[S.materi]; }
 function cardB(p) {
   const fs = bFields();
   const one = fs.length === 1;
-  const ctl = fs.map((f) => `<span class="cell">${inputHtml(f, p, B_LABEL[f])}${one ? '' : `<small data-o="${B_OUT[f]}"></small>`}</span>`).join('');
-  const res = one ? `<span class="v" data-o="${B_OUT[fs[0]]}"></span>` : '<span class="v" data-o="rataB"></span><small>rata B</small>';
-  return `<article class="card${one ? '' : ' multi'}" data-id="${esc(p.id)}">${whoHtml(p)}<div class="ctl">${ctl}</div><div class="res">${res}</div></article>`;
+  const ctl = fs.map((f) => inputHtml(f, p, B_LABEL[f])).join('');
+  return `<article class="card${one ? '' : ' multi'}" data-id="${esc(p.id)}">${whoHtml(p)}<div class="ctl">${ctl}</div><span class="sv" data-sv></span></article>`;
 }
-const headB = () => `<div class="cards-head${bFields().length > 1 ? ' multi' : ''}"><span>Peserta</span><span class="hc">${bFields().map((f) => `<span class="h-in">${B_LABEL[f]}</span>`).join('')}</span><span class="h-res">${bFields().length === 1 ? 'Nilai' : 'Rata'}</span></div>`;
+const headB = () => `<div class="cards-head${bFields().length > 1 ? ' multi' : ''}"><span>Peserta</span><span class="hc">${bFields().map((f) => `<span class="h-in">${B_LABEL[f]}</span>`).join('')}</span><span class="h-res"></span></div>`;
+const SAVE_ICON = { saving: ['…', 'Menyimpan'], saved: ['✓', 'Tersimpan'], error: ['!', 'Belum tersimpan, dicoba lagi otomatis'] };
 function patchCard(card) {
   if (!S.peserta.has(card.dataset.id)) return;
   const p = effective(card.dataset.id);
-  const h = G.hitung(p);
   $$('input[data-f]', card).forEach((inp) => { if (inp !== document.activeElement && !inp.classList.contains('bad')) inp.value = fmtIn(p[inp.dataset.f]); });
-  $$('[data-o]', card).forEach((o) => {
-    const k = o.dataset.o;
-    const v = h[k];
-    const isV = o.classList.contains('v');
-    if (k === 'meter') o.textContent = v === null ? '' : `${fmt(v)} m`;
-    else if (k === 'rataB') o.textContent = v === null ? '–' : fmt(v, 1);
-    else if (v === null) o.textContent = isV ? '–' : '';
-    else o.textContent = fmt(v);
-    o.classList.toggle('low', isV && typeof v === 'number' && v < G.BATAS_MATERI);
-  });
-  const fs = S.tab === 'garjas-a' ? ['nA'] : bFields().map((f) => B_OUT[f]);
-  card.classList.toggle('done', fs.every((k) => h[k] !== null));
+  const st = S.pending.has(p.id) || S.sending.has(p.id) ? (S.saved.get(p.id) === 'error' ? 'error' : 'saving') : (S.saved.get(p.id) || '');
+  const sv = $('[data-sv]', card);
+  sv.className = 'sv ' + st;
+  sv.textContent = SAVE_ICON[st] ? SAVE_ICON[st][0] : '';
+  sv.title = SAVE_ICON[st] ? SAVE_ICON[st][1] : '';
+  const fs = S.tab === 'garjas-a' ? ['lariPutaran'] : bFields();
+  card.classList.toggle('done', fs.every((f) => p[f] !== null && p[f] !== undefined && p[f] !== ''));
 }
 function renderCards(boxSel, cardFn, key, headFn) {
   const box = $(boxSel);
@@ -852,6 +868,16 @@ async function onLoginSubmit(e) {
 }
 
 /* ---------- boot ---------- */
+async function checkUpdate() {
+  if (!APP_VERSION) return;
+  try {
+    const res = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
+    const { version } = await res.json();
+    if (!version || version === APP_VERSION) return;
+    const sibuk = S.pending.size || S.inflight.size || (document.activeElement && document.activeElement.matches('input,select,textarea'));
+    if (S.tab === 'layar' || !sibuk) location.reload();
+  } catch (e) { /* offline: dicoba lagi pada pemeriksaan berikutnya */ }
+}
 function bindUi() {
   $('#p-warna').innerHTML = G.WARNA_DADA.map((w) => `<option>${w}</option>`).join('');
   ['#f-gel', '#f-warna', '#f-prodi', '#f-jk', '#f-status'].forEach((s) => $(s).addEventListener('change', renderTab));
@@ -903,6 +929,7 @@ function bindUi() {
     e.preventDefault();
   });
   setInterval(tickClock, 1000);
+  setInterval(checkUpdate, UPDATE_CHECK_MS);
   requestAnimationFrame(autoScroll);
 }
 

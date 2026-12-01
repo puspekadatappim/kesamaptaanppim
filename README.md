@@ -36,7 +36,8 @@ Data pribadi taruna **tidak** disimpan di repo ini; semuanya ada di Google Sheet
 3. Situs tayang di `https://puspekadatappim.github.io/kesamaptaanppim/` dalam 1–2 menit.
 
 ## Memperbarui
-- **Tampilan** (`index.html`, `app.js`, `styles.css`, `scoring.js`, `config.js`): cukup push ke `main`; GitHub Pages memperbarui otomatis.
+- **Tampilan** (`index.html`, `app.js`, `styles.css`, `scoring.js`, `config.js`): jalankan `npm run bump` lalu push ke `main`; GitHub Pages memperbarui otomatis.
+  Layar TV memuat ulang sendiri dalam ±1 menit setelah versi baru tayang; HP testor juga, selama tidak sedang mengetik atau menyimpan.
 - **API** (`apps-script/Code.gs`): tempel ulang di editor Apps Script, lalu **Terapkan → Kelola deployment → edit (ikon pensil) → Versi: Versi baru → Terapkan**.
   URL `/exec` tetap sama.
 - Ganti PIN admin: jalankan fungsi `gantiPinAdmin` di editor Apps Script, lihat log.

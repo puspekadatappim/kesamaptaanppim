@@ -3,6 +3,7 @@
   "private": true,
   "description": "Pencatatan Tes Kesamaptaan PPI Madiun (GitHub Pages + Google Apps Script)",
   "scripts": {
-    "test": "node --test test/scoring.test.js test/api.test.js"
+    "test": "node --test test/scoring.test.js test/api.test.js",
+    "bump": "node tools/bump-version.js"
   }
 }

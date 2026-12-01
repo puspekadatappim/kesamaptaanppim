@@ -14,11 +14,14 @@ function seed(g) {
   return adminPin;
 }
 
-async function wire(ctx, g, errs) {
-  await ctx.route('**/config.js', (r) => r.fulfill({ contentType: 'text/javascript', body: `window.KESAMAPTAAN_CONFIG={API_URL:'${API}',POLL_MS:1500};` }));
-  await ctx.route(API + '**', (r) => {
+async function wire(ctx, g, errs, slowWriteMs = 0) {
+  await ctx.route('**/config.js*', (r) => r.fulfill({ contentType: 'text/javascript', body: `window.KESAMAPTAAN_CONFIG={API_URL:'${API}',POLL_MS:1500};` }));
+  await ctx.route(API + '**', async (r) => {
     const req = r.request();
-    const out = req.method() === 'POST' ? g.post(JSON.parse(req.postData())) : g.get(Object.fromEntries(new URL(req.url()).searchParams));
+    const body = req.method() === 'POST' ? JSON.parse(req.postData()) : null;
+    // Simulasi Apps Script yang lambat menyimpan: data baru masuk sheet setelah jeda.
+    if (body && body.action === 'peserta.update' && slowWriteMs) await new Promise((ok) => setTimeout(ok, slowWriteMs));
+    const out = body ? g.post(body) : g.get(Object.fromEntries(new URL(req.url()).searchParams));
     r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(out) });
   });
   ctx.on('page', (p) => { p.on('pageerror', (e) => errs.push(e.message)); p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); }); });
@@ -58,7 +61,7 @@ async function wire(ctx, g, errs) {
   console.log('pin testor:', /^\d{6}$/.test(pinTestor), '| layar link:', layarLink.replace(/layar=.*/, 'layar=…'));
 
   const t = await b.newContext({ viewport: { width: 390, height: 844 } });
-  await wire(t, g, errs);
+  await wire(t, g, errs, 2500);
   const tp = await t.newPage();
   await tp.goto(BASE);
   await tp.fill('#login-pin', pinTestor); await tp.click('#login-go');
@@ -79,6 +82,14 @@ async function wire(ctx, g, errs) {
   await tp.screenshot({ path: process.argv[2] + '/e2e-hp-b.png' });
   await tp.click('#seg-b [data-m=all]');
   console.log('HP garjas B semua:', JSON.stringify(await muat('#cards-b .card')));
+  const b1 = tp.locator('#cards-b .card').nth(1);
+  await b1.locator('[data-f=pushUp]').fill('27');
+  await b1.locator('[data-f=sitUp]').click();
+  await tp.waitForTimeout(1800);
+  console.log('selama simpan lambat: nilai tetap', await b1.locator('[data-f=pushUp]').inputValue(), '| status', await b1.locator('[data-sv]').textContent());
+  await tp.waitForFunction(() => document.querySelectorAll('#cards-b .card')[1].querySelector('[data-sv]').textContent === '✓', null, { timeout: 10000 });
+  await tp.waitForTimeout(2000);
+  console.log('setelah tersimpan: nilai', await b1.locator('[data-f=pushUp]').inputValue(), '| status', await b1.locator('[data-sv]').textContent(), '| kolom nilai ada?', await tp.locator('#cards-b .v').count());
   const b0 = tp.locator('#cards-b .card').first();
   await b0.locator('[data-f=pushUp]').fill('38'); await b0.locator('[data-f=sitUp]').fill('36'); await b0.locator('[data-f=shuttle]').fill('18,4');
   await tp.waitForFunction(() => document.querySelector('#sync').textContent === 'Tersimpan', null, { timeout: 8000 });

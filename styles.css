@@ -248,3 +248,11 @@ body.role-testor .admin-only{display:none!important}
   .h-in{width:52px}
   .res .v{font-size:22px}
 }
+
+/* Status simpan per peserta (menggantikan kolom nilai di halaman input) */
+.card,.cards-head{grid-template-columns:minmax(0,1fr) auto 22px}
+.sv{font:700 18px/1 "Barlow Condensed",sans-serif;text-align:center}
+.sv.saving{color:var(--muted)}
+.sv.saved{color:var(--ok)}
+.sv.error{color:var(--red)}
+@media(max-width:700px){.card,.cards-head{grid-template-columns:minmax(0,1fr) auto 18px}}
