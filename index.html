@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Tes Kesamaptaan PPI Madiun</title>
+<link rel="icon" href="assets/logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top gut">
+  <div class="wrap">
+    <div class="brand">
+      <span class="logo"><img src="assets/logo.png" alt="Logo PPI Madiun"></span>
+      <div>
+        <h1>Tes Kesamaptaan PPI Madiun</h1>
+        <p class="sub" id="meta-line">Garjas A (lari 12 menit) dan Garjas B (push up, sit up, shuttle run)</p>
+      </div>
+    </div>
+    <div class="who-bar" id="who-bar" hidden><span class="pill" id="sync">Menghubungkan…</span><span id="who"></span><button type="button" id="logout">Keluar</button></div>
+  </div>
+</header>
+<div class="strip"></div>
+<nav class="gut" id="nav" hidden><div class="wrap" id="tabs">
+  <a href="#rekap" data-tab="rekap">Rekap</a>
+  <a href="#garjas-a" data-tab="garjas-a">Garjas A · Lari</a>
+  <a href="#garjas-b" data-tab="garjas-b">Garjas B</a>
+  <a href="#lembar" data-tab="lembar" class="admin-only">Lembar Peserta</a>
+  <a href="#peserta" data-tab="peserta" class="admin-only">Peserta</a>
+  <a href="#norma" data-tab="norma">Norma &amp; Kalkulator</a>
+</div></nav>
+
+<main class="gut"><div class="wrap">
+  <div class="banner" id="banner" hidden></div>
+
+  <section class="login" id="v-login" hidden>
+    <form id="login-form" autocomplete="off">
+      <h2>Masuk</h2>
+      <p class="note" style="margin:0">Masukkan PIN admin, atau PIN testor yang dibagikan untuk kegiatan ini.</p>
+      <input id="login-pin" inputmode="numeric" type="password" aria-label="PIN" required>
+      <button class="primary" type="submit" id="login-go">Masuk</button>
+      <p class="note" id="login-msg" style="margin:0"></p>
+    </form>
+  </section>
+
+  <div class="kbar" id="kbar" hidden>
+    <label>Kegiatan tes<select id="k-sel"></select></label>
+    <button type="button" id="k-new-btn" class="admin-only">Kegiatan baru</button>
+    <form id="k-new" class="row" style="margin:0;flex:1 1 100%" hidden>
+      <label style="flex:2 1 260px">Nama kegiatan<input id="k-nama" required placeholder="Tes Kesamaptaan Semester Ganjil 2026/2027"></label>
+      <label style="flex:1 1 150px">Tanggal<input id="k-tanggal" type="date"></label>
+      <button class="primary" type="submit">Buat kegiatan</button>
+      <button type="button" id="k-new-cancel">Batal</button>
+    </form>
+  </div>
+
+  <div class="filters" id="filters" hidden>
+    <label>Gelombang<select id="f-gel"></select></label>
+    <label>Warna dada<select id="f-warna"></select></label>
+    <label>Prodi<select id="f-prodi"></select></label>
+    <label>Jenis kelamin<select id="f-jk"><option value="">Semua</option><option value="L">Taruna</option><option value="P">Taruni</option></select></label>
+    <label id="f-status-wrap">Status<select id="f-status">
+      <option value="">Semua</option><option value="lulus">Lulus</option><option value="ulang-materi">Ulang materi</option>
+      <option value="ulang-semua">Ulang seluruh</option><option value="belum">Belum lengkap</option><option value="medis">Tidak diizinkan medis</option>
+    </select></label>
+    <label>Cari<input type="search" id="f-q" placeholder="Nama, NIT, no. dada"></label>
+  </div>
+
+  <section id="v-rekap" data-view="rekap" hidden></section>
+
+  <section id="v-garjas-a" data-view="garjas-a" hidden>
+    <h2>Garjas A · Lari 12 menit</h2>
+    <p class="note">Catat jumlah putaran (1 putaran = 600 m) dan kelebihan jarak setelah sirine. Nilai langsung dihitung dari tabel L.VII.2 dan tersimpan otomatis.</p>
+    <div class="cards" id="cards-a"></div>
+  </section>
+
+  <section id="v-garjas-b" data-view="garjas-b" hidden>
+    <h2>Garjas B</h2>
+    <p class="note">Pilih pos Anda. Push up dan sit up dicatat dalam jumlah gerakan benar selama 1 menit; shuttle run dalam detik sampai seperseratus (contoh 16,25).</p>
+    <div class="seg" id="seg-b" role="group" aria-label="Pos Garjas B">
+      <button data-m="push" aria-pressed="true">B1 · Push Up</button>
+      <button data-m="sit" aria-pressed="false">B2 · Sit Up</button>
+      <button data-m="shuttle" aria-pressed="false">B3 · Shuttle Run</button>
+      <button data-m="all" aria-pressed="false">Semua</button>
+    </div>
+    <div class="cards" id="cards-b" style="margin-top:16px"></div>
+  </section>
+
+  <section id="v-lembar" data-view="lembar" hidden>
+    <div class="row" style="justify-content:space-between;margin:0 0 6px"><h2>Lembar hasil per peserta</h2><button class="primary" id="lb-dl">Cetak lembar yang tampil</button></div>
+    <p class="note">Format mengikuti Lembar Pengukuran Tes Kesamaptaan A dan B, satu peserta satu halaman A4 dengan kop dan footer resmi. Pakai filter di atas untuk memilih gelombang atau warna, lalu cetak atau simpan sebagai PDF dari jendela cetak.</p>
+    <div id="lembar-list" class="sheets"></div>
+  </section>
+
+  <section id="v-peserta" data-view="peserta" hidden>
+    <div class="grid2">
+      <div class="panel">
+        <h3>1 · Ambil dari database taruna aktif</h3>
+        <p class="note" id="m-info">Memuat database taruna…</p>
+        <div class="filters" style="margin-bottom:10px">
+          <label>Angkatan<select id="t-angkatan"></select></label>
+          <label>Prodi<select id="t-prodi"></select></label>
+          <label>JK<select id="t-jk"><option value="">Semua</option><option value="L">Taruna</option><option value="P">Taruni</option></select></label>
+          <label style="flex:1 1 160px">Cari<input type="search" id="t-q" placeholder="Nama atau NIT"></label>
+        </div>
+        <div class="tall" id="t-list"></div>
+        <div class="row"><button class="primary" id="t-add" disabled>Tambahkan ke kegiatan</button><span class="note" id="t-msg" style="margin:0"></span></div>
+      </div>
+      <div class="panel">
+        <h3>2 · Atur gelombang dan nomor dada</h3>
+        <p class="note">Per gelombang 50 peserta: 5 warna × 10 nomor, nomor tidak berulang dalam satu gelombang. Gelombang berikutnya memakai nomor yang sama dengan warna ditukar, sehingga satu rompi (warna + nomor) hanya dipakai satu peserta sampai tes selesai. Nomor dada juga bisa diisi manual di daftar peserta.</p>
+        <label style="max-width:300px">Stok rompi tiap warna: nomor 1 sampai<input id="d-max" inputmode="numeric" value="50"></label>
+        <div class="vests" id="vests"></div>
+        <label>Urutan peserta<select id="d-urut">
+          <option value="prodi">Prodi, lalu nama</option>
+          <option value="angkatan">Angkatan, prodi, lalu nama</option>
+          <option value="jk">Jenis kelamin, prodi, lalu nama</option>
+          <option value="nama">Nama (A–Z)</option>
+        </select></label>
+        <div class="row"><button class="primary" id="d-go">Bagi nomor dada</button><span class="note" id="d-msg" style="margin:0"></span></div>
+
+        <h3 style="margin-top:22px">Akses kegiatan</h3>
+        <div class="secret"><span>PIN testor</span><code id="k-pin">–</code><button type="button" id="k-pin-reset">Ganti PIN</button></div>
+        <p class="note" style="margin:6px 0 0">Bagikan PIN ini ke petugas yang bertugas. Mengganti PIN langsung menonaktifkan PIN lama.</p>
+        <div class="secret"><span>Link layar TV</span><span class="url" id="k-layar">–</span><button type="button" id="k-layar-copy">Salin</button><a id="k-layar-open" target="_blank" rel="noopener">Buka</a></div>
+        <p class="note" style="margin:6px 0 0">Layar TV tidak perlu login. Siapa pun yang memegang link ini bisa melihat nama dan nilai, jadi jangan dibagikan di luar lokasi tes.</p>
+
+        <h3 style="margin-top:22px">Info kegiatan</h3>
+        <div class="form">
+          <label class="wide">Nama kegiatan / periode<input id="m-periode"></label>
+          <label>Tanggal tes<input id="m-tanggal" type="date"></label>
+          <label>Kota<input id="m-kota" placeholder="Madiun"></label>
+          <label class="wide">Koordinator tes kesamaptaan<input id="m-koordinator" placeholder="Nama dan gelar"></label>
+          <label class="wide">NIP koordinator<input id="m-nip" inputmode="numeric"></label>
+        </div>
+        <div class="row"><button type="button" class="danger" id="k-del">Hapus kegiatan ini</button><span class="note" id="k-del-msg" style="margin:0"></span></div>
+      </div>
+    </div>
+
+    <details>
+      <summary>Tambah atau ubah peserta secara manual</summary>
+      <div class="panel">
+        <h3 id="form-title">Tambah peserta</h3>
+        <form id="form-p" class="form" autocomplete="off">
+          <label class="wide">Nama lengkap<input id="p-nama" required></label>
+          <label>NIT<input id="p-nit"></label>
+          <label>Jenis kelamin<select id="p-jk"><option value="L">Taruna (L)</option><option value="P">Taruni (P)</option></select></label>
+          <label>Prodi<input id="p-prodi"></label>
+          <label>Angkatan<input id="p-angkatan"></label>
+          <label>Usia (tahun)<input id="p-usia" inputmode="numeric"></label>
+          <label>Gelombang<input id="p-gelombang"></label>
+          <label>Warna dada<select id="p-warna"></select></label>
+          <label>No. dada<input id="p-noDada" inputmode="numeric"></label>
+          <label>No. formulir<input id="p-noFormulir"></label>
+          <label>Tensi<input id="p-tensi" placeholder="120/80"></label>
+          <label>Izin medis<select id="p-izin"><option value="">Belum diperiksa</option><option value="ya">Diizinkan</option><option value="tidak">Tidak diizinkan</option></select></label>
+          <div class="row wide">
+            <button class="primary" type="submit" id="p-save">Simpan peserta</button>
+            <button type="button" id="p-cancel" hidden>Batal ubah</button>
+            <span class="note" id="p-msg" style="margin:0"></span>
+          </div>
+        </form>
+      </div>
+    </details>
+
+    <h3 style="margin-top:24px">Peserta kegiatan ini <span id="p-count" class="note"></span></h3>
+    <p class="note" id="p-dup" hidden></p>
+    <div class="scroll" id="p-list"></div>
+  </section>
+
+  <section id="v-layar" data-view="layar" class="layar" hidden>
+    <div class="lbar">
+      <span class="logo"><img src="assets/logo.png" alt="Logo PPI Madiun"></span>
+      <div class="lttl"><b>Hasil Tes Kesamaptaan PPI Madiun</b><span id="layar-keg"></span></div>
+      <label>Gelombang<select id="l-gel"></select></label>
+      <span class="lclock" id="l-clock"></span>
+      <button type="button" id="l-full">Layar penuh</button>
+    </div>
+    <div class="quads" id="quads"></div>
+  </section>
+
+  <section id="v-norma" data-view="norma" hidden>
+    <div class="grid2">
+      <div class="panel">
+        <h3>Kalkulator cepat</h3>
+        <p class="note">Cek nilai tanpa menyimpan data.</p>
+        <div class="calc" id="calc">
+          <label>Jenis kelamin<select data-c="jk"><option value="L">Taruna</option><option value="P">Taruni</option></select></label>
+          <label>Lari (meter)<input data-c="lari" inputmode="numeric" value="3032"></label>
+          <label>Push up<input data-c="push" inputmode="numeric" value="38"></label>
+          <label>Sit up<input data-c="sit" inputmode="numeric" value="36"></label>
+          <label>Shuttle (detik)<input data-c="shuttle" inputmode="decimal" value="18,4"></label>
+        </div>
+        <div class="calcout" id="calc-out"></div>
+      </div>
+      <div class="panel rules">
+        <h3>Ketentuan penilaian</h3>
+        <ul>
+          <li>Nilai Garjas B = rata-rata nilai Push Up, Sit Up, dan Shuttle Run.</li>
+          <li>NKA = (Nilai Garjas A + Nilai Garjas B) / 2, dikonversi ke huruf dengan Tabel 6.</li>
+          <li><b>Lulus</b> bila NKA ≥ 67 (2,75 / B−) dan tidak ada nilai materi di bawah 42.</li>
+          <li>NKA ≥ 67 tetapi ada materi &lt; 42: ujian ulang materi tersebut.</li>
+          <li>NKA &lt; 67: ujian ulang seluruh materi (Garjas A dan B).</li>
+          <li>Hasil di antara dua baris tabel memakai nilai baris yang tercapai. Contoh: push up taruna 33 = 52.</li>
+        </ul>
+        <h3 style="margin-top:16px">Tabel 6 · Nilai akhir</h3>
+        <div class="scroll" id="tbl-huruf"></div>
+      </div>
+    </div>
+    <details><summary>Tabel L.VII.2 · Nilai Kesamaptaan A dan B (100 baris)</summary><div class="scroll" id="tbl-norma"></div></details>
+  </section>
+</div></main>
+
+<script src="config.js"></script>
+<script src="api.js"></script>
+<script src="scoring.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

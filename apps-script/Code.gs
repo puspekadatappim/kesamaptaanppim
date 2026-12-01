@@ -1,0 +1,416 @@
+/**
+ * API Tes Kesamaptaan PPI Madiun (Google Apps Script, terikat pada spreadsheet "Database Kesamaptaan Taruna").
+ *
+ * Sheet:
+ *   Kegiatan  satu baris per kegiatan tes (dibuat oleh setup())
+ *   Peserta   satu baris per peserta per kegiatan (dibuat oleh setup())
+ *   Taruna    database taruna: tempel apa adanya dari ekspor SIAKAD
+ *             (kolom yang dipakai: NIT, Nama, Jenis Kelamin, Program Studi, Angkatan, Tingkat, Status)
+ *
+ * Akses:
+ *   PIN admin      disimpan di Script Properties (ADMIN_PIN), dibuat oleh setup()
+ *   PIN testor     per kegiatan, dibuat otomatis, bisa diganti admin
+ *   Kode layar     per kegiatan, untuk layar TV (hanya baca, tanpa login)
+ */
+
+const SHEET = { kegiatan: 'Kegiatan', peserta: 'Peserta', taruna: 'Taruna' };
+const KEG_COLS = ['id', 'periode', 'tanggal', 'kota', 'koordinator', 'nip', 'maxNo', 'pinTestor', 'kodeLayar', 'createdAt', 'updatedAt'];
+const PES_COLS = ['id', 'kegiatanId', 'nit', 'nama', 'jk', 'prodi', 'angkatan', 'tingkat', 'gelombang', 'warna', 'noDada', 'noFormulir',
+  'usia', 'tensi', 'izin', 'lariPutaran', 'lariLebih', 'pushUp', 'sitUp', 'shuttle', 'createdAt', 'updatedAt'];
+const NUM_FIELDS = {
+  lariPutaran: [0, 12, true], lariLebih: [0, 599, true], pushUp: [0, 150, true], sitUp: [0, 150, true],
+  shuttle: [5, 60, false], usia: [0, 99, true], tingkat: [0, 9, true], maxNo: [10, 990, true],
+  createdAt: [0, 1e14, true], updatedAt: [0, 1e14, true],
+};
+const KEG_EDITABLE = ['periode', 'tanggal', 'kota', 'koordinator', 'nip', 'maxNo'];
+const PES_EDITABLE_ADMIN = ['nit', 'nama', 'jk', 'prodi', 'angkatan', 'tingkat', 'gelombang', 'warna', 'noDada', 'noFormulir',
+  'usia', 'tensi', 'izin', 'lariPutaran', 'lariLebih', 'pushUp', 'sitUp', 'shuttle'];
+const PES_EDITABLE_TESTOR = ['lariPutaran', 'lariLebih', 'pushUp', 'sitUp', 'shuttle', 'tensi', 'izin', 'usia'];
+const LAYAR_FIELDS = ['id', 'nama', 'jk', 'prodi', 'gelombang', 'warna', 'noDada', 'izin', 'lariPutaran', 'lariLebih', 'pushUp', 'sitUp', 'shuttle', 'updatedAt'];
+const MAX_TEXT = 200;
+const LOCK_WAIT_MS = 20000;
+const CACHE_TTL_S = 21600;
+const MAX_FAIL_PER_10MIN = 30;
+
+/* ---------------- setup (jalankan sekali dari editor) ---------------- */
+
+function setup() {
+  const ss = SpreadsheetApp.getActive();
+  ensureSheet_(ss, SHEET.kegiatan, KEG_COLS);
+  ensureSheet_(ss, SHEET.peserta, PES_COLS);
+  if (!ss.getSheetByName(SHEET.taruna)) ss.insertSheet(SHEET.taruna);
+  const props = PropertiesService.getScriptProperties();
+  let pin = props.getProperty('ADMIN_PIN');
+  if (!pin) {
+    pin = randomDigits_(8);
+    props.setProperty('ADMIN_PIN', pin);
+  }
+  Logger.log('Setup selesai. PIN admin: ' + pin + ' (simpan baik-baik; ganti dengan menjalankan gantiPinAdmin).');
+  return pin;
+}
+
+function gantiPinAdmin() {
+  const pin = randomDigits_(8);
+  PropertiesService.getScriptProperties().setProperty('ADMIN_PIN', pin);
+  Logger.log('PIN admin baru: ' + pin);
+  return pin;
+}
+
+function ensureSheet_(ss, name, cols) {
+  const sh = ss.getSheetByName(name) || ss.insertSheet(name);
+  if (sh.getLastRow() === 0) sh.getRange(1, 1, 1, cols.length).setValues([cols]);
+  sh.setFrozenRows(1);
+  // Kolom teks diformat '@' agar tanggal, NIT, dan nomor dada tidak diubah otomatis oleh Sheets.
+  cols.forEach((c, i) => {
+    if (!NUM_FIELDS[c]) sh.getRange(1, i + 1, sh.getMaxRows(), 1).setNumberFormat('@');
+  });
+  return sh;
+}
+
+/* ---------------- HTTP ---------------- */
+
+function doGet(e) {
+  return respond_(e && e.parameter ? e.parameter : {});
+}
+
+function doPost(e) {
+  let req;
+  try {
+    req = JSON.parse(e.postData.contents);
+  } catch (err) {
+    return json_({ ok: false, code: 'bad_request', error: 'Body bukan JSON.' });
+  }
+  return respond_(req);
+}
+
+function respond_(req) {
+  try {
+    return json_({ ok: true, data: route_(req) });
+  } catch (err) {
+    return json_({ ok: false, code: err.code || 'error', error: err.code ? err.message : 'Terjadi kesalahan di server: ' + err.message });
+  }
+}
+
+function json_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function fail_(code, message) {
+  const e = new Error(message);
+  e.code = code;
+  return e;
+}
+
+const ROUTES = {
+  'ping': () => ({ pong: true }),
+  'login': (req) => login_(req),
+  'layar': (req) => layar_(req),
+  'kegiatan.list': (req) => { needAdmin_(req); return listKegiatan_(); },
+  'kegiatan.save': (req) => { needAdmin_(req); return withLock_(() => saveKegiatan_(req.kegiatan || {})); },
+  'kegiatan.resetPin': (req) => { needAdmin_(req); return withLock_(() => resetPinTestor_(req.kegiatanId)); },
+  'kegiatan.delete': (req) => { needAdmin_(req); return withLock_(() => deleteKegiatan_(req.kegiatanId)); },
+  'taruna.list': (req) => { needAdmin_(req); return listTaruna_(); },
+  'peserta.list': (req) => { needAccess_(req, req.kegiatanId); return listPeserta_(req.kegiatanId, req.v); },
+  'peserta.add': (req) => { needAdmin_(req); return withLock_(() => addPeserta_(req.kegiatanId, req.rows || [])); },
+  'peserta.update': (req) => {
+    const who = needAccess_(req, req.kegiatanId);
+    return withLock_(() => updatePeserta_(req.kegiatanId, [{ id: req.id, patch: req.patch }], who.role))[0];
+  },
+  'peserta.updateMany': (req) => { needAdmin_(req); return withLock_(() => updatePeserta_(req.kegiatanId, req.updates || [], 'admin')); },
+  'peserta.delete': (req) => { needAdmin_(req); return withLock_(() => deletePeserta_(req.kegiatanId, req.ids || [])); },
+};
+
+function route_(req) {
+  const fn = ROUTES[req.action];
+  if (!fn) throw fail_('bad_request', 'Aksi tidak dikenal: ' + req.action);
+  return fn(req);
+}
+
+function withLock_(fn) {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(LOCK_WAIT_MS)) throw fail_('busy', 'Server sedang sibuk, coba lagi.');
+  try {
+    return fn();
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/* ---------------- akses ---------------- */
+
+function throttle_() {
+  const cache = CacheService.getScriptCache();
+  const n = Number(cache.get('fail') || 0);
+  if (n >= MAX_FAIL_PER_10MIN) throw fail_('locked', 'Terlalu banyak PIN salah. Coba lagi 10 menit lagi.');
+  return { cache, n };
+}
+
+function whoIs_(req) {
+  const { cache, n } = throttle_();
+  const pin = String(req.pin || '').trim();
+  const admin = PropertiesService.getScriptProperties().getProperty('ADMIN_PIN');
+  if (pin && admin && pin === admin) return { role: 'admin' };
+  if (pin) {
+    const k = readRows_(SHEET.kegiatan, KEG_COLS).find((x) => x.pinTestor && String(x.pinTestor) === pin);
+    if (k) return { role: 'testor', kegiatanId: k.id };
+  }
+  cache.put('fail', String(n + 1), 600);
+  throw fail_('auth', 'PIN tidak valid.');
+}
+
+function needAdmin_(req) {
+  const who = whoIs_(req);
+  if (who.role !== 'admin') throw fail_('forbidden', 'Hanya admin yang boleh melakukan ini.');
+  return who;
+}
+
+function needAccess_(req, kegiatanId) {
+  if (!kegiatanId) throw fail_('bad_request', 'kegiatanId wajib diisi.');
+  const who = whoIs_(req);
+  if (who.role === 'testor' && who.kegiatanId !== kegiatanId) throw fail_('forbidden', 'PIN ini bukan untuk kegiatan tersebut.');
+  return who;
+}
+
+function login_(req) {
+  const who = whoIs_(req);
+  const all = listKegiatan_();
+  if (who.role === 'admin') return { role: 'admin', kegiatan: all };
+  return { role: 'testor', kegiatanId: who.kegiatanId, kegiatan: all.filter((k) => k.id === who.kegiatanId).map(publicKegiatan_) };
+}
+
+/* ---------------- baca / tulis sheet ---------------- */
+
+function sheet_(name) {
+  const sh = SpreadsheetApp.getActive().getSheetByName(name);
+  if (!sh) throw fail_('setup', 'Sheet "' + name + '" belum ada. Jalankan fungsi setup() di editor Apps Script.');
+  return sh;
+}
+
+function cell_(col, v) {
+  if (NUM_FIELDS[col]) return v === '' || v === null || v === undefined ? null : Number(v);
+  if (v instanceof Date) return Utilities.formatDate(v, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  return v === null || v === undefined ? '' : String(v);
+}
+
+function readRows_(name, cols) {
+  const sh = sheet_(name);
+  const last = sh.getLastRow();
+  if (last < 2) return [];
+  return sh.getRange(2, 1, last - 1, cols.length).getValues().map((r) => {
+    const o = {};
+    cols.forEach((c, i) => { o[c] = cell_(c, r[i]); });
+    return o;
+  });
+}
+
+function toRow_(cols, o) {
+  return cols.map((c) => (o[c] === null || o[c] === undefined ? '' : o[c]));
+}
+
+function rewrite_(name, cols, objs) {
+  const sh = sheet_(name);
+  const last = sh.getLastRow();
+  if (last > 1) sh.getRange(2, 1, last - 1, cols.length).clearContent();
+  if (objs.length) sh.getRange(2, 1, objs.length, cols.length).setValues(objs.map((o) => toRow_(cols, o)));
+}
+
+function clean_(col, v) {
+  const spec = NUM_FIELDS[col];
+  if (spec) {
+    if (v === '' || v === null || v === undefined) return null;
+    const n = Number(String(v).replace(',', '.'));
+    if (!isFinite(n) || n < spec[0] || n > spec[1] || (spec[2] && Math.floor(n) !== n)) throw fail_('invalid', 'Nilai ' + col + ' tidak valid: ' + v);
+    return n;
+  }
+  return String(v === null || v === undefined ? '' : v).trim().slice(0, MAX_TEXT);
+}
+
+function randomDigits_(n) {
+  let s = '';
+  while (s.length < n) s += Utilities.getUuid().replace(/\D/g, '');
+  return s.slice(0, n);
+}
+
+function randomCode_(n) {
+  return Utilities.getUuid().replace(/-/g, '').slice(0, n);
+}
+
+function now_() {
+  return Date.now();
+}
+
+/* ---------------- kegiatan ---------------- */
+
+function publicKegiatan_(k) {
+  return { id: k.id, periode: k.periode, tanggal: k.tanggal, kota: k.kota, koordinator: k.koordinator, nip: k.nip, maxNo: k.maxNo };
+}
+
+function listKegiatan_() {
+  return readRows_(SHEET.kegiatan, KEG_COLS).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+}
+
+function uniquePin_(existing) {
+  const admin = PropertiesService.getScriptProperties().getProperty('ADMIN_PIN');
+  let pin;
+  do { pin = randomDigits_(6); } while (existing.some((k) => String(k.pinTestor) === pin) || pin === admin);
+  return pin;
+}
+
+function saveKegiatan_(input) {
+  const all = readRows_(SHEET.kegiatan, KEG_COLS);
+  const patch = {};
+  KEG_EDITABLE.forEach((c) => { if (c in input) patch[c] = clean_(c, input[c]); });
+  if (input.id) {
+    const i = all.findIndex((k) => k.id === input.id);
+    if (i < 0) throw fail_('not_found', 'Kegiatan tidak ditemukan.');
+    all[i] = { ...all[i], ...patch, updatedAt: now_() };
+    rewrite_(SHEET.kegiatan, KEG_COLS, all);
+    return all[i];
+  }
+  if (!patch.periode) throw fail_('invalid', 'Nama kegiatan wajib diisi.');
+  const k = { id: Utilities.getUuid(), kota: 'Madiun', maxNo: 50, ...patch, pinTestor: uniquePin_(all), kodeLayar: randomCode_(12), createdAt: now_(), updatedAt: now_() };
+  sheet_(SHEET.kegiatan).appendRow(toRow_(KEG_COLS, k));
+  return k;
+}
+
+function resetPinTestor_(kegiatanId) {
+  const all = readRows_(SHEET.kegiatan, KEG_COLS);
+  const i = all.findIndex((k) => k.id === kegiatanId);
+  if (i < 0) throw fail_('not_found', 'Kegiatan tidak ditemukan.');
+  all[i] = { ...all[i], pinTestor: uniquePin_(all), updatedAt: now_() };
+  rewrite_(SHEET.kegiatan, KEG_COLS, all);
+  return all[i];
+}
+
+function deleteKegiatan_(kegiatanId) {
+  const keg = readRows_(SHEET.kegiatan, KEG_COLS);
+  if (!keg.some((k) => k.id === kegiatanId)) throw fail_('not_found', 'Kegiatan tidak ditemukan.');
+  const pes = readRows_(SHEET.peserta, PES_COLS);
+  const sisa = pes.filter((p) => p.kegiatanId !== kegiatanId);
+  rewrite_(SHEET.peserta, PES_COLS, sisa);
+  rewrite_(SHEET.kegiatan, KEG_COLS, keg.filter((k) => k.id !== kegiatanId));
+  bumpVersion_(kegiatanId);
+  return { deletedPeserta: pes.length - sisa.length };
+}
+
+/* ---------------- taruna ---------------- */
+
+function listTaruna_() {
+  const sh = SpreadsheetApp.getActive().getSheetByName(SHEET.taruna);
+  if (!sh || sh.getLastRow() < 2) return [];
+  const values = sh.getRange(1, 1, sh.getLastRow(), sh.getLastColumn()).getValues();
+  const head = values[0].map((h) => String(h).trim().toLowerCase());
+  const col = (name) => head.indexOf(name);
+  const c = { nit: col('nit'), nama: col('nama'), jk: col('jenis kelamin'), prodi: col('program studi'), angkatan: col('angkatan'), tingkat: col('tingkat'), status: col('status') };
+  if (c.nit < 0 || c.nama < 0) throw fail_('setup', 'Sheet Taruna harus punya kolom NIT dan Nama di baris pertama.');
+  return values.slice(1)
+    .filter((r) => r[c.nama] && (c.status < 0 || String(r[c.status]).trim().toLowerCase() === 'aktif'))
+    .map((r) => ({
+      nit: String(r[c.nit]).trim(),
+      nama: String(r[c.nama]).replace(/\s+/g, ' ').trim().toUpperCase(),
+      jk: c.jk >= 0 && /^p/i.test(String(r[c.jk]).trim()) ? 'P' : 'L',
+      prodi: c.prodi >= 0 ? String(r[c.prodi]).trim() : '',
+      angkatan: c.angkatan >= 0 ? String(r[c.angkatan]).trim() : '',
+      tingkat: c.tingkat >= 0 && r[c.tingkat] !== '' ? Number(r[c.tingkat]) : null,
+    }));
+}
+
+/* ---------------- peserta ---------------- */
+
+function versionKey_(kegiatanId) {
+  return 'v_' + kegiatanId;
+}
+
+function currentVersion_(kegiatanId) {
+  const cache = CacheService.getScriptCache();
+  let v = cache.get(versionKey_(kegiatanId));
+  if (!v) {
+    v = String(now_());
+    cache.put(versionKey_(kegiatanId), v, CACHE_TTL_S);
+  }
+  return v;
+}
+
+function bumpVersion_(kegiatanId) {
+  const cache = CacheService.getScriptCache();
+  const prev = Number(cache.get(versionKey_(kegiatanId)) || 0);
+  cache.put(versionKey_(kegiatanId), String(Math.max(now_(), prev + 1)), CACHE_TTL_S);
+}
+
+function listPeserta_(kegiatanId, knownVersion) {
+  const v = currentVersion_(kegiatanId);
+  if (knownVersion && String(knownVersion) === v) return { v, unchanged: true };
+  return { v, peserta: readRows_(SHEET.peserta, PES_COLS).filter((p) => p.kegiatanId === kegiatanId) };
+}
+
+function layar_(req) {
+  const kode = String(req.k || '').trim();
+  if (!kode) throw fail_('auth', 'Kode layar wajib diisi.');
+  const k = readRows_(SHEET.kegiatan, KEG_COLS).find((x) => x.kodeLayar === kode);
+  if (!k) throw fail_('auth', 'Kode layar tidak valid.');
+  const res = listPeserta_(k.id, req.v);
+  const out = { v: res.v, kegiatan: { periode: k.periode, tanggal: k.tanggal } };
+  if (res.unchanged) return { ...out, unchanged: true };
+  return { ...out, peserta: res.peserta.map((p) => { const o = {}; LAYAR_FIELDS.forEach((f) => { o[f] = p[f]; }); return o; }) };
+}
+
+function assertKegiatan_(kegiatanId) {
+  if (!readRows_(SHEET.kegiatan, KEG_COLS).some((k) => k.id === kegiatanId)) throw fail_('not_found', 'Kegiatan tidak ditemukan.');
+}
+
+function addPeserta_(kegiatanId, rows) {
+  assertKegiatan_(kegiatanId);
+  if (!Array.isArray(rows) || !rows.length) return { added: [] };
+  const existing = new Set(readRows_(SHEET.peserta, PES_COLS).filter((p) => p.kegiatanId === kegiatanId && p.nit).map((p) => p.nit));
+  const t = now_();
+  const added = [];
+  rows.forEach((r) => {
+    const o = { id: Utilities.getUuid(), kegiatanId, createdAt: t, updatedAt: t };
+    PES_EDITABLE_ADMIN.forEach((c) => { o[c] = clean_(c, r[c]); });
+    if (!o.nama) throw fail_('invalid', 'Nama peserta wajib diisi.');
+    if (o.nit && existing.has(o.nit)) return;
+    if (o.nit) existing.add(o.nit);
+    added.push(o);
+  });
+  if (added.length) {
+    const sh = sheet_(SHEET.peserta);
+    sh.getRange(sh.getLastRow() + 1, 1, added.length, PES_COLS.length).setValues(added.map((o) => toRow_(PES_COLS, o)));
+  }
+  bumpVersion_(kegiatanId);
+  return { added, v: currentVersion_(kegiatanId) };
+}
+
+function updatePeserta_(kegiatanId, updates, role) {
+  const allowed = role === 'admin' ? PES_EDITABLE_ADMIN : PES_EDITABLE_TESTOR;
+  const sh = sheet_(SHEET.peserta);
+  const last = sh.getLastRow();
+  if (last < 2) throw fail_('not_found', 'Peserta tidak ditemukan.');
+  const ids = sh.getRange(2, 1, last - 1, 2).getValues();
+  const t = now_();
+  const results = updates.map(({ id, patch }) => {
+    const idx = ids.findIndex((r) => String(r[0]) === String(id) && String(r[1]) === kegiatanId);
+    if (idx < 0) throw fail_('not_found', 'Peserta tidak ditemukan (mungkin sudah dihapus).');
+    const range = sh.getRange(idx + 2, 1, 1, PES_COLS.length);
+    const cur = {};
+    range.getValues()[0].forEach((v, i) => { cur[PES_COLS[i]] = cell_(PES_COLS[i], v); });
+    Object.keys(patch || {}).forEach((c) => {
+      if (allowed.indexOf(c) < 0) throw fail_('forbidden', 'Kolom ' + c + ' tidak boleh diubah.');
+      cur[c] = clean_(c, patch[c]);
+    });
+    cur.updatedAt = t;
+    range.setValues([toRow_(PES_COLS, cur)]);
+    return cur;
+  });
+  bumpVersion_(kegiatanId);
+  const v = currentVersion_(kegiatanId);
+  return results.map((p) => ({ peserta: p, v }));
+}
+
+function deletePeserta_(kegiatanId, ids) {
+  const drop = new Set(ids.map(String));
+  const pes = readRows_(SHEET.peserta, PES_COLS);
+  const sisa = pes.filter((p) => !(p.kegiatanId === kegiatanId && drop.has(p.id)));
+  rewrite_(SHEET.peserta, PES_COLS, sisa);
+  bumpVersion_(kegiatanId);
+  return { deleted: pes.length - sisa.length, v: currentVersion_(kegiatanId) };
+}

@@ -1,0 +1,906 @@
+/* Tes Kesamaptaan PPI Madiun: tampilan untuk admin, testor, dan layar TV. Data lewat window.Api (Apps Script). */
+(function () {
+'use strict';
+const G = window.Garjas;
+const Api = window.Api;
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const WARNA = { Merah: ['#d7141a', '#fff'], Kuning: ['#ffd200', '#15181c'], 'Abu-abu': ['#8c9198', '#fff'], 'Hijau Tua': ['#0f5c2e', '#fff'], 'Hijau Muda': ['#7fd34e', '#15181c'] };
+const STATUS = { lulus: ['Lulus', 'var(--ok)'], 'ulang-materi': ['Ulang materi', 'var(--warn)'], 'ulang-semua': ['Ulang seluruh', 'var(--red)'], belum: ['Belum lengkap', 'var(--grey)'], medis: ['Tidak diizinkan medis', '#555b63'] };
+const FIELDS = { lariPutaran: [0, 12, true], lariLebih: [0, 599, true], pushUp: [0, 150, true], sitUp: [0, 150, true], shuttle: [5, 60, false] };
+const META_KEYS = ['periode', 'tanggal', 'kota', 'koordinator', 'nip'];
+const SAVE_DELAY_MS = 600;
+const BULK_CHUNK = 100;
+const SESSION_KEY = 'kesamaptaan-session';
+const KID_KEY = 'kesamaptaan-kid';
+
+const S = {
+  session: null, kegiatan: new Map(), kid: null, v: null, loaded: false, peserta: new Map(), pending: new Map(), inflight: new Set(), timers: new Map(),
+  tab: 'rekap', materi: 'push', editId: null, keys: {}, master: null, picked: new Set(), pollTimer: null, layarKode: null, polling: false,
+};
+const isAdmin = () => S.session && S.session.role === 'admin';
+const pin = () => (S.session ? S.session.pin : '');
+
+const fmt = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v.toLocaleString('id-ID', { minimumFractionDigits: d, maximumFractionDigits: d }) : '');
+const fmtIn = (v) => (v === null || v === undefined ? '' : String(v).replace('.', ','));
+const natural = (a, b) => String(a ?? '').localeCompare(String(b ?? ''), 'id', { numeric: true, sensitivity: 'base' });
+const bibStyle = (w) => { const c = WARNA[w] || ['#8a8f96', '#fff']; return `--c:${c[0]};--cf:${c[1]}`; };
+const bib = (p) => `<span class="bib" style="${bibStyle(p.warna)}" title="${esc(p.warna || '')}">${esc(p.noDada || '–')}</span>`;
+const jkLabel = (jk) => (jk === 'P' ? 'Taruni' : 'Taruna');
+const meta = () => S.kegiatan.get(S.kid) || {};
+const tglPanjang = (iso) => (iso ? new Date(iso + 'T00:00:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }) : '');
+const uniq = (arr) => [...new Set(arr.filter(Boolean))].sort(natural);
+const store = {
+  get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
+  set: (k, v) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* preferensi tampilan saja */ } },
+};
+
+function parseNum(str, intOnly) {
+  const s = String(str ?? '').trim().replace(',', '.');
+  if (s === '') return { ok: true, v: null };
+  const v = Number(s);
+  if (!Number.isFinite(v) || (intOnly && !Number.isInteger(v))) return { ok: false };
+  return { ok: true, v };
+}
+
+/* ---------- status & pesan ---------- */
+function showBanner(msg) { const b = $('#banner'); b.textContent = msg || ''; b.hidden = !msg; }
+function setSync(text) {
+  const el = $('#sync');
+  if (text) { el.textContent = text; return; }
+  if (S.pending.size || S.inflight.size) el.textContent = 'Menyimpan…';
+  else el.textContent = S.loaded ? 'Tersimpan' : 'Memuat…';
+}
+function showError(e) {
+  const code = e && e.code;
+  if (code === 'auth') { showBanner('PIN tidak berlaku lagi. Silakan masuk kembali.'); logout(); return; }
+  showBanner((e && e.message) || 'Terjadi kesalahan.');
+}
+
+/* ---------- data peserta ---------- */
+const effective = (id) => ({ id, ...S.peserta.get(id), ...(S.pending.get(id) || {}) });
+function semua() {
+  return [...S.peserta.keys()].map(effective).sort((a, b) => natural(a.gelombang, b.gelombang) || natural(a.noDada, b.noDada) || natural(a.nama, b.nama));
+}
+function filtered(withStatus) {
+  const f = { gel: $('#f-gel').value, warna: $('#f-warna').value, prodi: $('#f-prodi').value, jk: $('#f-jk').value, q: $('#f-q').value.trim().toLowerCase(), st: $('#f-status').value };
+  return semua().filter((p) => (!f.gel || String(p.gelombang ?? '') === f.gel)
+    && (!f.warna || p.warna === f.warna) && (!f.prodi || p.prodi === f.prodi) && (!f.jk || p.jk === f.jk)
+    && (!f.q || [p.nama, p.nit, p.noDada].some((x) => String(x ?? '').toLowerCase().includes(f.q)))
+    && (!withStatus || !f.st || G.hitung(p).status === f.st));
+}
+const noKegiatan = () => !S.kid || !S.kegiatan.has(S.kid);
+
+async function poll() {
+  if (S.polling || !S.session || noKegiatan()) return;
+  S.polling = true;
+  const kid = S.kid;
+  try {
+    const res = await Api.call('peserta.list', { pin: pin(), kegiatanId: kid, v: S.v });
+    if (kid !== S.kid) return;
+    S.v = res.v;
+    if (!res.unchanged) { S.peserta = new Map(res.peserta.map((p) => [p.id, p])); onData(); }
+    if (!S.loaded) { S.loaded = true; onData(); }
+    if ($('#banner').textContent.startsWith('Koneksi')) showBanner('');
+    setSync();
+  } catch (e) {
+    if (e.code === 'network' || e.code === 'http') showBanner('Koneksi ke server terputus. Mencoba lagi otomatis…');
+    else showError(e);
+  } finally {
+    S.polling = false;
+  }
+}
+function startPolling(fn) {
+  clearInterval(S.pollTimer);
+  fn();
+  S.pollTimer = setInterval(() => { if (document.visibilityState === 'visible') fn(); }, Api.pollMs);
+}
+function refreshNow() { S.v = null; poll(); }
+
+function queue(id, field, value) {
+  S.pending.set(id, { ...(S.pending.get(id) || {}), [field]: value });
+  clearTimeout(S.timers.get(id));
+  S.timers.set(id, setTimeout(() => flush(id), SAVE_DELAY_MS));
+  setSync();
+}
+async function flush(id) {
+  if (S.inflight.has(id)) { S.timers.set(id, setTimeout(() => flush(id), 300)); return; }
+  const patch = S.pending.get(id);
+  if (!patch) return;
+  S.pending.delete(id);
+  S.inflight.add(id);
+  setSync();
+  try {
+    const res = await Api.call('peserta.update', { pin: pin(), kegiatanId: S.kid, id, patch });
+    S.peserta.set(id, res.peserta);
+  } catch (e) {
+    if (e.code === 'network' || e.code === 'busy' || e.code === 'http') {
+      S.pending.set(id, { ...patch, ...(S.pending.get(id) || {}) });
+      S.timers.set(id, setTimeout(() => flush(id), 3000));
+      showBanner('Belum tersimpan karena koneksi. Akan dicoba lagi otomatis.');
+    } else showError(e);
+  } finally {
+    S.inflight.delete(id);
+    setSync();
+  }
+}
+const chunks = (arr, n) => Array.from({ length: Math.ceil(arr.length / n) }, (_, i) => arr.slice(i * n, i * n + n));
+
+/* ---------- filter options ---------- */
+function fillSelect(sel, values, allLabel) {
+  const cur = sel.value;
+  sel.innerHTML = `<option value="">${esc(allLabel)}</option>` + values.map((v) => `<option>${esc(v)}</option>`).join('');
+  sel.value = values.includes(cur) ? cur : '';
+}
+function refreshFilters() {
+  const all = semua();
+  const gels = uniq(all.map((p) => String(p.gelombang ?? '')));
+  fillSelect($('#f-gel'), gels, 'Semua');
+  fillSelect($('#l-gel'), gels, 'Semua');
+  fillSelect($('#f-warna'), uniq(all.map((p) => p.warna)), 'Semua');
+  fillSelect($('#f-prodi'), uniq(all.map((p) => p.prodi)), 'Semua');
+}
+
+/* ---------- rekap ---------- */
+function emptyState() {
+  if (noKegiatan()) return isAdmin()
+    ? '<div class="empty"><h2>Belum ada kegiatan tes</h2><p>Buat kegiatan dulu, misalnya "Tes Kesamaptaan Semester Ganjil 2026/2027". Setiap kegiatan punya daftar peserta, PIN testor, dan link layar sendiri.</p><button class="primary" type="button" data-open-new>Buat kegiatan</button></div>'
+    : '<div class="empty"><h2>Kegiatan tidak ditemukan</h2><p>Kegiatan untuk PIN ini mungkin sudah dihapus. Hubungi admin.</p></div>';
+  return `<div class="empty"><h2>Belum ada peserta di kegiatan ini</h2><p>${isAdmin() ? 'Ambil taruna aktif dari database di tab Peserta, lalu bagi nomor dadanya.' : 'Admin belum memasukkan peserta.'}</p>${isAdmin() ? '<a href="#peserta"><button class="primary" type="button">Pilih peserta</button></a>' : ''}</div>`;
+}
+const loadingOr = (html) => (S.loaded ? html : '<p class="note">Memuat data…</p>');
+function renderSummary(rows) {
+  const hs = rows.map((p) => G.hitung(p));
+  const count = (s) => hs.filter((h) => h.status === s).length;
+  const n = rows.length || 1;
+  const order = ['lulus', 'ulang-materi', 'ulang-semua', 'belum', 'medis'];
+  const bar = order.map((s) => `<span style="width:${(count(s) / n) * 100}%;background:${STATUS[s][1]}" title="${STATUS[s][0]}"></span>`).join('');
+  const legend = order.filter((s) => s !== 'medis' || count(s)).map((s) => `<div style="--c:${STATUS[s][1]}"><b>${count(s)}</b><small>${STATUS[s][0]}</small></div>`).join('');
+  const done = hs.filter((h) => h.nka !== null);
+  const avg = done.length ? done.reduce((a, h) => a + h.nka, 0) / done.length : null;
+  const letters = ['A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'D', 'E'];
+  const maxL = Math.max(1, ...letters.map((l) => done.filter((h) => h.huruf === l).length));
+  const hist = letters.map((l) => { const c = done.filter((h) => h.huruf === l).length; return `<div class="r"><span>${l}</span><i style="width:${(c / maxL) * 100}%"></i><em>${c}</em></div>`; }).join('');
+  const lulusPct = done.length ? Math.round((count('lulus') / done.length) * 100) : 0;
+  return `<div class="sum">
+    <div class="panel"><h3>${done.length ? `${lulusPct}% lulus dari ${done.length} peserta yang sudah lengkap` : 'Belum ada hasil lengkap'}</h3>
+      <div class="bar" role="img" aria-label="Komposisi status peserta">${bar}</div><div class="legend">${legend}</div></div>
+    <div class="panel"><h3>Sebaran nilai huruf</h3><div class="hist">${hist}</div>
+      <p class="note" style="margin:10px 0 0">Rata-rata NKA <b class="big" style="font-size:28px;color:var(--ink)">${avg === null ? '–' : fmt(avg, 2)}</b> dari ${rows.length} peserta</p></div>
+  </div>`;
+}
+function nCell(v) { return `<td class="n${typeof v === 'number' && v < G.BATAS_MATERI ? ' low' : ''}">${fmt(v)}</td>`; }
+function renderRekap() {
+  const el = $('#v-rekap');
+  if (noKegiatan() || !S.peserta.size) { el.innerHTML = loadingOr(emptyState()); return; }
+  const rows = filtered(true);
+  const body = rows.map((p, i) => {
+    const h = G.hitung(p);
+    return `<tr><td class="n">${i + 1}</td><td>${bib(p)}</td><td class="name">${esc(p.nama)}<br><small class="note">${esc([p.nit, p.prodi].filter(Boolean).join(' · '))}</small></td><td>${esc(p.jk || '')}</td>
+      <td class="n">${fmt(h.meter)}</td>${nCell(h.nA)}<td class="n">${fmt(p.pushUp)}</td>${nCell(h.nPush)}<td class="n">${fmt(p.sitUp)}</td>${nCell(h.nSit)}
+      <td class="n">${fmt(p.shuttle, 2)}</td>${nCell(h.nShuttle)}<td class="n">${fmt(h.rataB, 2)}</td><td class="n"><b>${fmt(h.nka, 2)}</b></td>
+      <td><b>${esc(h.huruf || '')}</b> <small class="note">${h.angka === null ? '' : fmt(h.angka, 2)}</small></td>
+      <td style="white-space:normal;min-width:170px"><span class="chip ${h.status}">${esc(STATUS[h.status][0])}</span>${h.status === 'ulang-materi' ? `<br><small>${esc(h.gagal.join(', '))}</small>` : ''}</td></tr>`;
+  }).join('');
+  el.innerHTML = renderSummary(rows) + `
+    <div class="row" style="justify-content:space-between;margin:0 0 10px"><h2>Rekapitulasi nilai</h2><button id="csv" class="admin-only">Unduh CSV</button></div>
+    <div class="scroll"><table>
+      <thead><tr class="grp"><th colspan="4"></th><th colspan="2">Garjas A · Lari</th><th colspan="2">B1 · Push Up</th><th colspan="2">B2 · Sit Up</th><th colspan="2">B3 · Shuttle</th><th colspan="4">Nilai akhir</th></tr>
+      <tr><th class="n">No</th><th>Dada</th><th>Nama</th><th>JK</th><th class="n">Meter</th><th class="n">Nilai</th><th class="n">Jml</th><th class="n">Nilai</th><th class="n">Jml</th><th class="n">Nilai</th><th class="n">Detik</th><th class="n">Nilai</th><th class="n">Rata B</th><th class="n">NKA</th><th>Huruf</th><th>Status</th></tr></thead>
+      <tbody>${body || '<tr><td colspan="16" class="note">Tidak ada peserta yang cocok dengan filter.</td></tr>'}</tbody></table></div>
+    <p class="note" style="margin-top:10px">Sel merah: nilai materi di bawah 42.</p>`;
+  $('#csv').onclick = () => downloadCsv(rows);
+}
+function saveBlob(filename, blob) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+function downloadCsv(rows) {
+  const head = ['No', 'No Dada', 'Warna', 'Gelombang', 'Nama', 'NIT', 'Prodi', 'Angkatan', 'JK', 'Lari (m)', 'Nilai A', 'Push Up', 'Nilai Push Up', 'Sit Up', 'Nilai Sit Up', 'Shuttle (dtk)', 'Nilai Shuttle', 'Rata B', 'NKA', 'Huruf', 'Angka', 'Keterangan'];
+  const cell = (v) => { const s = String(v ?? ''); return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const lines = rows.map((p, i) => { const h = G.hitung(p); return [i + 1, p.noDada, p.warna, p.gelombang, p.nama, p.nit, p.prodi, p.angkatan, p.jk, h.meter, h.nA, p.pushUp, h.nPush, p.sitUp, h.nSit, fmt(p.shuttle, 2), h.nShuttle, fmt(h.rataB, 2), fmt(h.nka, 2), h.huruf, fmt(h.angka, 2), h.keterangan].map(cell).join(';'); });
+  saveBlob(`rekap-kesamaptaan-${meta().tanggal || 'ppi-madiun'}.csv`, new Blob(['﻿' + [head.join(';'), ...lines].join('\r\n')], { type: 'text/csv' }));
+}
+
+/* ---------- kartu input ---------- */
+function inputHtml(f, p, w) {
+  const dec = f === 'shuttle';
+  return `<input data-f="${f}" inputmode="${dec ? 'decimal' : 'numeric'}" value="${esc(fmtIn(p[f]))}" style="${w ? `width:${w}` : ''}">`;
+}
+function whoHtml(p) {
+  return `<div class="who">${bib(p)}<div><b>${esc(p.nama)}</b><small>${jkLabel(p.jk)} · Gel. ${esc(p.gelombang || '–')} · ${esc(p.warna || '–')}${p.izin === 'tidak' ? ' · <b style="color:var(--red)">tidak diizinkan medis</b>' : ''}</small></div></div>`;
+}
+function cardA(p) {
+  return `<article class="card" data-id="${esc(p.id)}">${whoHtml(p)}<div class="ctl">
+    <label>Putaran<div class="step"><button type="button" data-step="-1" aria-label="Kurangi putaran">−</button>${inputHtml('lariPutaran', p)}<button type="button" data-step="1" aria-label="Tambah putaran">+</button></div></label>
+    <label>Kelebihan (m)${inputHtml('lariLebih', p, '92px')}</label>
+    <div class="res"><span class="v" data-o="nA"></span><small data-o="meter"></small></div></div></article>`;
+}
+const B_LABEL = { pushUp: 'Push up', sitUp: 'Sit up', shuttle: 'Shuttle (dtk)' };
+const B_OUT = { pushUp: 'nPush', sitUp: 'nSit', shuttle: 'nShuttle' };
+function bFields() { return { push: ['pushUp'], sit: ['sitUp'], shuttle: ['shuttle'], all: ['pushUp', 'sitUp', 'shuttle'] }[S.materi]; }
+function cardB(p) {
+  const fs = bFields();
+  const one = fs.length === 1;
+  const ctl = fs.map((f) => `<label>${B_LABEL[f]}${inputHtml(f, p, one ? '120px' : '84px')}${one ? '' : `<small data-o="${B_OUT[f]}" style="color:var(--ink)"></small>`}</label>`).join('');
+  const res = one ? `<div class="res"><span class="v" data-o="${B_OUT[fs[0]]}"></span><small>nilai</small></div>` : '<div class="res"><span class="v" data-o="rataB"></span><small>rata-rata B</small></div>';
+  return `<article class="card" data-id="${esc(p.id)}">${whoHtml(p)}<div class="ctl">${ctl}${res}</div></article>`;
+}
+function patchCard(card) {
+  if (!S.peserta.has(card.dataset.id)) return;
+  const p = effective(card.dataset.id);
+  const h = G.hitung(p);
+  $$('input[data-f]', card).forEach((inp) => { if (inp !== document.activeElement && !inp.classList.contains('bad')) inp.value = fmtIn(p[inp.dataset.f]); });
+  $$('[data-o]', card).forEach((o) => {
+    const k = o.dataset.o;
+    const v = h[k];
+    const isV = o.classList.contains('v');
+    if (k === 'meter') o.textContent = v === null ? 'belum dicatat' : `${fmt(v)} m`;
+    else if (k === 'rataB') o.textContent = v === null ? '–' : fmt(v, 1);
+    else if (v === null) o.textContent = isV ? '–' : '';
+    else o.textContent = isV ? fmt(v) : `nilai ${fmt(v)}`;
+    o.classList.toggle('low', isV && typeof v === 'number' && v < G.BATAS_MATERI);
+  });
+  const fs = S.tab === 'garjas-a' ? ['nA'] : bFields().map((f) => B_OUT[f]);
+  card.classList.toggle('done', fs.every((k) => h[k] !== null));
+}
+function renderCards(boxSel, cardFn, key) {
+  const box = $(boxSel);
+  if (noKegiatan() || !S.peserta.size) { box.innerHTML = loadingOr(emptyState()); S.keys[key] = ''; return; }
+  const rows = filtered(false);
+  const sig = S.kid + '|' + S.materi + '|' + rows.map((p) => [p.id, p.nama, p.noDada, p.warna, p.jk, p.gelombang, p.izin].join('~')).join('|');
+  if (S.keys[key] !== sig) {
+    box.innerHTML = rows.map(cardFn).join('') || '<p class="note">Tidak ada peserta yang cocok dengan filter.</p>';
+    S.keys[key] = sig;
+  }
+  $$('.card', box).forEach(patchCard);
+}
+function onCardInput(e) {
+  const inp = e.target.closest('input[data-f]');
+  if (!inp) return;
+  const f = inp.dataset.f;
+  const [min, max, intOnly] = FIELDS[f];
+  const r = parseNum(inp.value, intOnly);
+  const valid = r.ok && (r.v === null || (r.v >= min && r.v <= max));
+  inp.classList.toggle('bad', !valid);
+  if (!valid) return;
+  const card = inp.closest('.card');
+  queue(card.dataset.id, f, r.v);
+  patchCard(card);
+}
+function onStep(e) {
+  const b = e.target.closest('button[data-step]');
+  if (!b) return;
+  const inp = $('input[data-f=lariPutaran]', b.parentElement);
+  const cur = parseNum(inp.value, true);
+  inp.value = String(Math.min(12, Math.max(0, (cur.ok && cur.v !== null ? cur.v : 0) + Number(b.dataset.step))));
+  inp.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+/* ---------- lembar per peserta ---------- */
+const DOTS = '……………………………';
+const assetUrl = (p) => new URL(p, location.href).href;
+function sheetHtml(p) {
+  const h = G.hitung(p);
+  const m = meta();
+  const val = (v, d = 0) => (typeof v === 'number' ? fmt(v, d) : '');
+  const nv = (v) => `<td class="${typeof v === 'number' && v < G.BATAS_MATERI ? 'lowv' : ''}">${val(v)}</td>`;
+  const ket = (v) => (typeof v === 'number' && v < G.BATAS_MATERI ? 'Ulang' : '');
+  const jarak = h.meter === null ? '' : `${fmt(h.meter)} <small>(${fmt(p.lariPutaran)} × 600 + ${fmt(p.lariLebih || 0)})</small>`;
+  const jk = p.jk === 'P' ? '<s>LAKI – LAKI</s> / PEREMPUAN' : 'LAKI – LAKI / <s>PEREMPUAN</s>';
+  const idRow = (k, v) => `<tr><td>${k}</td><td>: ${v || DOTS}</td></tr>`;
+  const bRow = (no, label, v, satuan, n, d = 0) => `<tr><td>${no}</td><td class="l"><i>${label}</i></td><td class="r">${val(v, d)} ${satuan}</td>${nv(n)}<td></td><td></td><td>${ket(n)}</td></tr>`;
+  const head = (c) => `<tr><th style="width:5%">NO</th><th style="width:21%">KEGIATAN</th><th style="width:19%">${c}</th><th style="width:9%">NILAI</th><th style="width:15%">TTD PESERTA</th><th style="width:19%">TTD/NAMA SELEKSIOR</th><th>KET</th></tr>`;
+  return `<div class="sheet">
+    <img class="kopimg" src="${assetUrl('assets/kop.png')}" alt="Kop Politeknik Perkeretaapian Indonesia Madiun">
+    <div class="judul">LEMBAR PENGUKURAN TES KESAMAPTAAN${m.periode ? `<br><span style="font-weight:400">${esc(m.periode)}</span>` : ''}</div>
+    <table class="idt">${idRow('WARNA NO. DADA', esc((p.warna || '').toUpperCase()))}${idRow('NOMOR DADA', esc(p.noDada))}${idRow('NO. FORMULIR', esc(p.noFormulir))}${idRow('NAMA', esc(p.nama))}${idRow('NIT / PRODI', esc([p.nit, p.prodi].filter(Boolean).join(' / ')))}${idRow('JENIS KELAMIN', jk + ' <b><i>(Coret Yang Tidak Perlu)</i></b>')}${idRow('TANGGAL UJIAN', esc(tglPanjang(m.tanggal)))}</table>
+    <h4>PENGUKURAN TES KESAMAPTAAN "A"</h4>
+    <table class="hs">${head('JARAK CAPAI<br><small>(PUTARAN + KELEBIHAN JARAK)</small>')}
+      <tr><td>1</td><td class="l">LARI ( 12 MENIT )</td><td class="r">${jarak} Meter</td>${nv(h.nA)}<td></td><td></td><td>${ket(h.nA)}</td></tr></table>
+    <h4>PENGUKURAN TES KESAMAPTAAN "B"</h4>
+    <table class="hs">${head('JUMLAH')}
+      ${bRow(1, 'SIT-UP 1 MENIT', p.sitUp, 'Kali', h.nSit)}${bRow(2, 'PUSH-UP 1 MENIT', p.pushUp, 'Kali', h.nPush)}${bRow(3, 'SHUTTLE-RUN<br><b>* 3 KALI PUTARAN</b>', p.shuttle, 'Detik', h.nShuttle, 2)}</table>
+    <div class="sumr">Nilai B (rata-rata): <b>${val(h.rataB, 2) || '–'}</b> · NKA: <b>${val(h.nka, 2) || '–'}</b> · Huruf: <b>${esc(h.huruf || '–')}</b>${h.angka === null ? '' : ` (${fmt(h.angka, 2)})`} · Keterangan: <b>${esc(h.keterangan)}</b></div>
+    <div class="ttd">${esc((m.kota || 'Madiun').toUpperCase())}, ${esc(tglPanjang(m.tanggal).toUpperCase() || DOTS)}<br>KOORDINATOR TES KESAMAPTAAN<div class="sp"></div>${esc(m.koordinator || DOTS)}<br>NIP. ${esc(m.nip || DOTS)}</div>
+    <img class="footimg" src="${assetUrl('assets/footer.png')}" alt="PPI Madiun bebas dari gratifikasi">
+  </div>`;
+}
+function renderLembar() {
+  const box = $('#lembar-list');
+  if (noKegiatan() || !S.peserta.size) { box.innerHTML = loadingOr(emptyState()); return; }
+  const rows = filtered(false);
+  box.innerHTML = rows.map((p) => `<div>${sheetHtml(p)}<div class="row" style="margin-top:8px"><button type="button" data-sheet="${esc(p.id)}">Cetak lembar ini</button></div></div>`).join('') || '<p class="note">Tidak ada peserta yang cocok dengan filter.</p>';
+}
+function printSheets(rows) {
+  if (!rows.length) return;
+  const css = [...document.styleSheets].flatMap((s) => { try { return [...s.cssRules].map((r) => r.cssText); } catch { return []; } }).filter((t) => t.startsWith('.sheet')).join('\n');
+  const doc = `<!doctype html><html lang="id"><head><meta charset="utf-8"><title>Lembar Tes Kesamaptaan</title><style>
+    @page{size:A4;margin:12mm 14mm}body{margin:0;background:#fff}table{border-collapse:collapse}
+    ${css}
+    .sheet{border:0;border-radius:0;padding:0;height:272mm;break-after:page;page-break-after:always;overflow:hidden}
+    .sheet:last-child{break-after:auto;page-break-after:auto}
+    .kopimg,.footimg{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    @media screen{body{background:#e9e9e9}.sheet{width:182mm;margin:16px auto;padding:12mm 14mm;height:auto;min-height:297mm;box-sizing:content-box;background:#fff}}
+  </style></head><body>${rows.map(sheetHtml).join('')}<script>window.onload=function(){setTimeout(function(){window.print()},300)}<\/script></body></html>`;
+  const w = window.open('', '_blank');
+  if (!w) { showBanner('Jendela cetak diblokir browser. Izinkan pop-up untuk situs ini lalu coba lagi.'); return; }
+  w.document.open();
+  w.document.write(doc);
+  w.document.close();
+}
+
+/* ---------- database taruna ---------- */
+async function loadMaster() {
+  if (S.master || !isAdmin()) return;
+  try {
+    S.master = await Api.call('taruna.list', { pin: pin() });
+  } catch (e) {
+    $('#m-info').textContent = 'Database taruna tidak dapat dimuat: ' + e.message;
+    return;
+  }
+  if (!S.master.length) { $('#m-info').textContent = 'Sheet "Taruna" masih kosong. Tempel data dari Excel database taruna ke sheet tersebut (baris pertama = judul kolom).'; return; }
+  fillSelect($('#t-angkatan'), uniq(S.master.map((t) => t.angkatan)), 'Semua angkatan');
+  fillSelect($('#t-prodi'), uniq(S.master.map((t) => t.prodi)), 'Semua prodi');
+  renderMaster();
+}
+function masterFiltered() {
+  const a = $('#t-angkatan').value; const pr = $('#t-prodi').value; const jk = $('#t-jk').value; const q = $('#t-q').value.trim().toLowerCase();
+  return (S.master || []).filter((t) => (!a || t.angkatan === a) && (!pr || t.prodi === pr) && (!jk || t.jk === jk) && (!q || t.nama.toLowerCase().includes(q) || t.nit.includes(q)));
+}
+function renderMaster() {
+  if (!S.master || !S.master.length) return;
+  const inKeg = new Set(semua().map((p) => String(p.nit || '')));
+  const rows = masterFiltered();
+  const free = rows.filter((t) => !inKeg.has(t.nit));
+  [...S.picked].forEach((nit) => { if (inKeg.has(nit)) S.picked.delete(nit); });
+  const allOn = free.length > 0 && free.every((t) => S.picked.has(t.nit));
+  $('#m-info').textContent = `${S.master.length} taruna aktif (status Aktif saja). ${S.peserta.size ? `${S.peserta.size} sudah menjadi peserta kegiatan ini.` : ''}`;
+  $('#t-list').innerHTML = `<table><thead><tr><th><input type="checkbox" id="t-all" aria-label="Pilih semua yang tampil" ${allOn ? 'checked' : ''} ${free.length ? '' : 'disabled'}></th><th>Nama</th><th>NIT</th><th>JK</th><th>Prodi</th><th>Angkatan</th></tr></thead><tbody>` +
+    (rows.map((t) => {
+      const taken = inKeg.has(t.nit);
+      return `<tr class="${taken ? 'taken' : ''}"><td><input type="checkbox" data-nit="${esc(t.nit)}" ${taken || S.picked.has(t.nit) ? 'checked' : ''} ${taken ? 'disabled' : ''} aria-label="Pilih ${esc(t.nama)}"></td><td class="name">${esc(t.nama)}${taken ? ' <small>(sudah peserta)</small>' : ''}</td><td>${esc(t.nit)}</td><td>${esc(t.jk)}</td><td>${esc(t.prodi)}</td><td>${esc(t.angkatan)}</td></tr>`;
+    }).join('') || '<tr><td colspan="6" class="note">Tidak ada taruna yang cocok.</td></tr>') + '</tbody></table>';
+  const n = S.picked.size;
+  $('#t-add').disabled = !n || noKegiatan();
+  $('#t-add').textContent = n ? `Tambahkan ${n} taruna ke kegiatan` : 'Tambahkan ke kegiatan';
+}
+function onMasterClick(e) {
+  const box = e.target.closest('input[type=checkbox]');
+  if (!box) return;
+  if (box.id === 't-all') {
+    const inKeg = new Set(semua().map((p) => String(p.nit || '')));
+    masterFiltered().filter((t) => !inKeg.has(t.nit)).forEach((t) => (box.checked ? S.picked.add(t.nit) : S.picked.delete(t.nit)));
+  } else if (box.checked) S.picked.add(box.dataset.nit);
+  else S.picked.delete(box.dataset.nit);
+  renderMaster();
+}
+async function onAddMaster() {
+  if (noKegiatan()) return;
+  const byNit = new Map(S.master.map((t) => [t.nit, t]));
+  const items = [...S.picked].map((nit) => byNit.get(nit)).filter(Boolean)
+    .map((t) => ({ nama: t.nama, nit: t.nit, jk: t.jk, prodi: t.prodi, angkatan: t.angkatan, tingkat: t.tingkat }));
+  const btn = $('#t-add');
+  btn.disabled = true;
+  let done = 0;
+  try {
+    for (const part of chunks(items, BULK_CHUNK)) {
+      const res = await Api.call('peserta.add', { pin: pin(), kegiatanId: S.kid, rows: part });
+      res.added.forEach((p) => S.peserta.set(p.id, p));
+      done += part.length;
+      $('#t-msg').textContent = `Menambahkan ${done}/${items.length}…`;
+    }
+    S.picked.clear();
+    $('#t-msg').textContent = `${items.length} taruna ditambahkan. Lanjut bagi nomor dada di sebelah kanan.`;
+  } catch (e) { $('#t-msg').textContent = `Terhenti setelah ${done} taruna.`; showError(e); }
+  refreshNow();
+  onData();
+}
+
+/* ---------- nomor dada ---------- */
+const URUT = {
+  prodi: (a, b) => natural(a.prodi, b.prodi) || natural(a.nama, b.nama),
+  angkatan: (a, b) => natural(a.angkatan, b.angkatan) || natural(a.prodi, b.prodi) || natural(a.nama, b.nama),
+  jk: (a, b) => natural(a.jk, b.jk) || natural(a.prodi, b.prodi) || natural(a.nama, b.nama),
+  nama: (a, b) => natural(a.nama, b.nama),
+};
+const maxNo = () => { const v = parseNum($('#d-max').value, true); return v.ok && v.v ? v.v : 50; };
+function renderVests() {
+  const n = S.peserta.size;
+  const max = maxNo();
+  const kap = G.kapasitasRompi(max);
+  const contoh = kap ? G.aturDada(Array.from({ length: n && n <= kap ? n : Math.min(kap, 100) }, (_, i) => i), max) : [];
+  const baris = (g) => {
+    const list = contoh.filter((x) => x.gelombang === g);
+    if (!list.length) return '';
+    return `<div class="vests"><span class="note" style="margin:0;align-self:center;width:6.5em">Gelombang ${g}</span>` + G.WARNA_DADA.map((w) => {
+      const nos = list.filter((x) => x.warna === w).map((x) => Number(x.noDada));
+      return `<span class="bib" style="${bibStyle(w)}" title="${esc(w)}">${Math.min(...nos)}–${Math.max(...nos)}</span>`;
+    }).join('') + '</div>';
+  };
+  const info = !kap ? '<b style="color:var(--red)">Minimal nomor 1–50 per warna untuk satu gelombang.</b>'
+    : `Stok ini cukup untuk ${kap} peserta (${kap / G.PER_GELOMBANG} gelombang).${n ? ` Kegiatan ini: ${n} peserta = ${Math.ceil(n / G.PER_GELOMBANG)} gelombang.` : ''}${n > kap ? ' <b style="color:var(--red)">Stok rompi tidak cukup.</b>' : ''}`;
+  $('#vests').innerHTML = `<div style="display:grid;gap:2px;width:100%">${baris('1')}${baris('2')}<p class="note" style="margin:6px 0 0">${info}</p></div>`;
+}
+async function onAturDada() {
+  if (!S.peserta.size) return;
+  const btn = $('#d-go');
+  if (btn.dataset.armed !== '1') {
+    btn.dataset.armed = '1';
+    btn.textContent = `Yakin? Nomor dada ${S.peserta.size} peserta akan diganti`;
+    setTimeout(() => { btn.dataset.armed = ''; btn.textContent = 'Bagi nomor dada'; }, 5000);
+    return;
+  }
+  btn.dataset.armed = '';
+  btn.textContent = 'Bagi nomor dada';
+  const list = semua().sort(URUT[$('#d-urut').value]);
+  let rencana;
+  try { rencana = G.aturDada(list.map((p) => p.id), maxNo()); } catch (err) { $('#d-msg').textContent = err.message; return; }
+  btn.disabled = true;
+  const plan = rencana.filter((a) => { const p = effective(a.id); return p.gelombang !== a.gelombang || p.warna !== a.warna || String(p.noDada) !== a.noDada; });
+  let done = 0;
+  try {
+    if (Number(meta().maxNo) !== maxNo()) await saveKegiatanPatch({ maxNo: maxNo() });
+    for (const part of chunks(plan, BULK_CHUNK)) {
+      const res = await Api.call('peserta.updateMany', { pin: pin(), kegiatanId: S.kid, updates: part.map((a) => ({ id: a.id, patch: { gelombang: a.gelombang, warna: a.warna, noDada: a.noDada } })) });
+      res.forEach((r) => S.peserta.set(r.peserta.id, r.peserta));
+      done += part.length;
+      $('#d-msg').textContent = `Menyimpan ${done}/${plan.length}…`;
+    }
+    $('#d-msg').textContent = `Selesai: ${list.length} peserta dalam ${Math.ceil(list.length / G.PER_GELOMBANG)} gelombang.`;
+  } catch (e) { $('#d-msg').textContent = 'Terhenti sebagian.'; showError(e); }
+  btn.disabled = false;
+  onData();
+}
+
+/* ---------- peserta manual + daftar ---------- */
+const P_FIELDS = ['nama', 'nit', 'jk', 'prodi', 'angkatan', 'usia', 'gelombang', 'warna', 'noDada', 'noFormulir', 'tensi', 'izin'];
+function renderPesertaList() {
+  const rows = semua();
+  const dup = G.duplikatDada(rows);
+  $('#p-count').textContent = `(${rows.length})`;
+  $('#p-dup').hidden = !dup.size;
+  $('#p-dup').innerHTML = dup.size ? `<b style="color:var(--red)">${dup.size} peserta memakai rompi (warna + nomor) yang sama.</b> Baris merah di bawah perlu diperbaiki.` : '';
+  renderVests();
+  if (!rows.length) { $('#p-list').innerHTML = `<p class="note">${noKegiatan() ? 'Buat atau pilih kegiatan dulu.' : 'Belum ada peserta.'}</p>`; S.keys.p = ''; return; }
+  const byName = [...rows].sort((a, b) => natural(a.nama, b.nama));
+  const izin = { ya: 'Diizinkan', tidak: 'Tidak diizinkan', '': '–' };
+  const sig = S.kid + '|' + byName.map((p) => [p.id, p.nama, p.nit, p.jk, p.prodi, p.tensi, p.izin].join('~')).join('|');
+  if (S.keys.p !== sig) {
+    const warnaOpt = ['', ...G.WARNA_DADA].map((w) => `<option value="${esc(w)}">${esc(w || '–')}</option>`).join('');
+    $('#p-list').innerHTML = `<table><thead><tr><th>Gel.</th><th>Warna</th><th>No. dada</th><th>Nama</th><th>NIT</th><th>JK</th><th>Prodi</th><th>Tensi</th><th>Medis</th><th></th></tr></thead><tbody>` +
+      byName.map((p) => `<tr data-id="${esc(p.id)}"><td><input data-q="gelombang" style="width:58px" inputmode="numeric" aria-label="Gelombang ${esc(p.nama)}"></td>
+        <td><select data-q="warna" aria-label="Warna dada ${esc(p.nama)}">${warnaOpt}</select></td><td><input data-q="noDada" style="width:70px" inputmode="numeric" aria-label="Nomor dada ${esc(p.nama)}"></td>
+        <td class="name">${esc(p.nama)}</td><td>${esc(p.nit || '')}</td><td>${esc(p.jk || '')}</td><td>${esc(p.prodi || '')}</td><td>${esc(p.tensi || '')}</td><td>${esc(izin[p.izin || ''])}</td>
+        <td><button type="button" data-act="edit">Ubah</button> <button type="button" class="danger" data-act="del">Hapus</button></td></tr>`).join('') + '</tbody></table>';
+    S.keys.p = sig;
+  }
+  $$('#p-list tr[data-id]').forEach((tr) => {
+    const p = effective(tr.dataset.id);
+    tr.classList.toggle('dup', dup.has(p.id));
+    $$('[data-q]', tr).forEach((el) => { if (el !== document.activeElement) el.value = p[el.dataset.q] ?? ''; });
+    const sel = $('select[data-q=warna]', tr);
+    const c = WARNA[p.warna];
+    sel.style.background = c ? c[0] : '';
+    sel.style.color = c ? c[1] : '';
+  });
+}
+function onQuickEdit(e) {
+  const el = e.target.closest('[data-q]');
+  if (!el) return;
+  queue(el.closest('tr').dataset.id, el.dataset.q, el.value.trim());
+  renderPesertaList();
+}
+function readForm() {
+  const o = Object.fromEntries(P_FIELDS.map((k) => [k, $('#p-' + k).value.trim()]));
+  return { ...o, nama: o.nama.toUpperCase(), usia: parseNum(o.usia, true).v ?? null };
+}
+function fillForm(p) {
+  P_FIELDS.forEach((k) => { $('#p-' + k).value = p ? (p[k] ?? '') : ({ jk: 'L', warna: G.WARNA_DADA[0] }[k] || ''); });
+  S.editId = p ? p.id : null;
+  $('#form-title').textContent = p ? 'Ubah peserta' : 'Tambah peserta';
+  $('#p-cancel').hidden = !p;
+}
+async function onSubmitPeserta(e) {
+  e.preventDefault();
+  if (noKegiatan()) return;
+  const data = readForm();
+  if (!data.nama) return;
+  $('#p-save').disabled = true;
+  try {
+    if (S.editId) {
+      const res = await Api.call('peserta.updateMany', { pin: pin(), kegiatanId: S.kid, updates: [{ id: S.editId, patch: data }] });
+      S.peserta.set(S.editId, res[0].peserta);
+    } else {
+      const res = await Api.call('peserta.add', { pin: pin(), kegiatanId: S.kid, rows: [data] });
+      if (!res.added.length) { $('#p-msg').textContent = 'NIT ini sudah terdaftar di kegiatan ini.'; return; }
+      res.added.forEach((p) => S.peserta.set(p.id, p));
+    }
+    $('#p-msg').textContent = `${data.nama} tersimpan.`;
+    fillForm(null);
+    onData();
+  } catch (err) { showError(err); }
+  finally { $('#p-save').disabled = false; }
+}
+async function onPesertaListClick(e) {
+  const b = e.target.closest('button[data-act]');
+  if (!b) return;
+  const id = b.closest('tr').dataset.id;
+  if (b.dataset.act === 'edit') { fillForm(effective(id)); $('#v-peserta details').open = true; $('#form-p').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+  if (b.dataset.armed !== '1') {
+    b.dataset.armed = '1'; b.textContent = 'Yakin hapus?';
+    setTimeout(() => { b.dataset.armed = ''; b.textContent = 'Hapus'; }, 4000);
+    return;
+  }
+  b.disabled = true;
+  try {
+    await Api.call('peserta.delete', { pin: pin(), kegiatanId: S.kid, ids: [id] });
+    S.peserta.delete(id);
+    onData();
+  } catch (err) { showError(err); b.disabled = false; }
+}
+
+/* ---------- kegiatan ---------- */
+function renderKegiatanSel() {
+  const list = [...S.kegiatan.entries()].sort((a, b) => (b[1].createdAt || 0) - (a[1].createdAt || 0));
+  $('#k-sel').innerHTML = list.length ? list.map(([id, k]) => `<option value="${esc(id)}">${esc(k.periode || 'Tanpa nama')}${k.tanggal ? ' · ' + esc(tglPanjang(k.tanggal)) : ''}</option>`).join('') : '<option value="">Belum ada kegiatan</option>';
+  $('#k-sel').value = S.kid || '';
+  $('#k-sel').disabled = !isAdmin();
+}
+function pickDefaultKegiatan() {
+  if (S.kid && S.kegiatan.has(S.kid)) return;
+  const saved = store.get(KID_KEY);
+  const newest = [...S.kegiatan.entries()].sort((a, b) => (b[1].createdAt || 0) - (a[1].createdAt || 0))[0];
+  selectKegiatan(saved && S.kegiatan.has(saved) ? saved : (newest ? newest[0] : null));
+}
+function selectKegiatan(kid) {
+  if (kid === S.kid && kid) return;
+  S.kid = kid;
+  if (kid) store.set(KID_KEY, kid);
+  S.peserta = new Map();
+  S.pending = new Map();
+  S.v = null;
+  S.keys = {};
+  S.picked.clear();
+  S.loaded = !kid;
+  renderKegiatanSel();
+  renderMeta();
+  onData();
+  if (kid) startPolling(poll);
+  else clearInterval(S.pollTimer);
+}
+async function onCreateKegiatan(e) {
+  e.preventDefault();
+  const periode = $('#k-nama').value.trim();
+  if (!periode) return;
+  const prev = meta();
+  try {
+    const k = await Api.call('kegiatan.save', { pin: pin(), kegiatan: { periode, tanggal: $('#k-tanggal').value, koordinator: prev.koordinator || '', nip: prev.nip || '' } });
+    S.kegiatan.set(k.id, k);
+    $('#k-new').hidden = true;
+    $('#k-nama').value = '';
+    selectKegiatan(k.id);
+  } catch (err) { showError(err); }
+}
+async function saveKegiatanPatch(patch) {
+  const k = await Api.call('kegiatan.save', { pin: pin(), kegiatan: { id: S.kid, ...patch } });
+  S.kegiatan.set(k.id, k);
+  renderMeta();
+  renderKegiatanSel();
+  return k;
+}
+async function onDeleteKegiatan() {
+  if (noKegiatan()) return;
+  const btn = $('#k-del');
+  const nama = meta().periode || 'kegiatan ini';
+  if (btn.dataset.armed !== '1') {
+    btn.dataset.armed = '1';
+    btn.textContent = `Yakin? "${nama}" dan ${S.peserta.size} peserta beserta nilainya dihapus permanen`;
+    setTimeout(() => { btn.dataset.armed = ''; btn.textContent = 'Hapus kegiatan ini'; }, 6000);
+    return;
+  }
+  btn.dataset.armed = '';
+  btn.textContent = 'Hapus kegiatan ini';
+  btn.disabled = true;
+  try {
+    await Api.call('kegiatan.delete', { pin: pin(), kegiatanId: S.kid });
+    S.kegiatan.delete(S.kid);
+    $('#k-del-msg').textContent = `"${nama}" sudah dihapus.`;
+    pickDefaultKegiatan();
+    if (!S.kegiatan.size) selectKegiatan(null);
+  } catch (err) { showError(err); }
+  btn.disabled = false;
+}
+async function onResetPin() {
+  const btn = $('#k-pin-reset');
+  if (btn.dataset.armed !== '1') {
+    btn.dataset.armed = '1'; btn.textContent = 'Yakin? PIN lama langsung tidak berlaku';
+    setTimeout(() => { btn.dataset.armed = ''; btn.textContent = 'Ganti PIN'; }, 5000);
+    return;
+  }
+  btn.dataset.armed = ''; btn.textContent = 'Ganti PIN';
+  try {
+    const k = await Api.call('kegiatan.resetPin', { pin: pin(), kegiatanId: S.kid });
+    S.kegiatan.set(k.id, k);
+    renderMeta();
+  } catch (err) { showError(err); }
+}
+const layarUrl = (kode) => `${location.origin}${location.pathname}?layar=${encodeURIComponent(kode)}`;
+function openNewKegiatan() { $('#k-new').hidden = false; $('#k-nama').focus(); }
+
+/* ---------- meta kegiatan ---------- */
+function renderMeta() {
+  const m = meta();
+  $('#meta-line').textContent = [m.periode, tglPanjang(m.tanggal)].filter(Boolean).join(' · ') || 'Garjas A (lari 12 menit) dan Garjas B (push up, sit up, shuttle run)';
+  META_KEYS.forEach((k) => { const el = $('#m-' + k); if (document.activeElement !== el) el.value = m[k] || ''; el.disabled = noKegiatan(); });
+  if (document.activeElement !== $('#d-max')) $('#d-max').value = m.maxNo || 50;
+  $('#k-pin').textContent = m.pinTestor || '–';
+  const url = m.kodeLayar ? layarUrl(m.kodeLayar) : '';
+  $('#k-layar').textContent = url || '–';
+  $('#k-layar-open').href = url || '#';
+}
+async function saveMeta() {
+  if (noKegiatan()) return;
+  const patch = Object.fromEntries(META_KEYS.map((k) => [k, $('#m-' + k).value.trim()]));
+  try { await saveKegiatanPatch(patch); } catch (e) { showError(e); }
+}
+
+/* ---------- norma ---------- */
+function renderNorma() {
+  $('#tbl-huruf').innerHTML = '<table><thead><tr><th class="n">Puluhan</th><th>Huruf</th><th class="n">Angka</th></tr></thead><tbody>' +
+    G.HURUF.map(([min, h, a], i, arr) => `<tr><td class="n">${i === arr.length - 1 ? '≤ 44,99' : `${min} – ${i === 0 ? 100 : fmt(arr[i - 1][0] - 0.01, 2)}`}</td><td><b>${h}</b></td><td class="n">${fmt(a, 2)}</td></tr>`).join('') + '</tbody></table>';
+  $('#tbl-norma').innerHTML = `<table><thead><tr class="grp"><th></th><th colspan="2">Lari 12 menit (m)</th><th colspan="2">Push up (jml)</th><th colspan="2">Sit up (jml)</th><th colspan="2">Shuttle run (dtk)</th></tr>
+    <tr><th class="n">Nilai</th><th class="n">Taruna</th><th class="n">Taruni</th><th class="n">Taruna</th><th class="n">Taruni</th><th class="n">Taruna</th><th class="n">Taruni</th><th class="n">Taruna</th><th class="n">Taruni</th></tr></thead><tbody>` +
+    G.tabelNorma().map((r) => `<tr><td class="n"><b>${r.nilai}</b></td><td class="n">${r.lariL}</td><td class="n">${r.lariP}</td><td class="n">${r.pushL ?? ''}</td><td class="n">${r.pushP ?? ''}</td><td class="n">${r.sitL ?? ''}</td><td class="n">${r.sitP ?? ''}</td><td class="n">${fmt(r.shuttleL, 1)}</td><td class="n">${fmt(r.shuttleP, 1)}</td></tr>`).join('') + '</tbody></table>';
+  renderCalc();
+}
+function renderCalc() {
+  const v = (k) => $(`[data-c=${k}]`).value;
+  const num = (k) => parseNum(v(k), false).v;
+  const lari = num('lari');
+  const h = G.hitung({ jk: v('jk'), lariPutaran: lari === null ? null : 0, lariLebih: lari, pushUp: num('push'), sitUp: num('sit'), shuttle: num('shuttle') });
+  const item = (label, val, d = 0) => `<div><small class="note">${label}</small><div class="big" style="font-size:32px${typeof val === 'number' && val < 42 && d === 0 ? ';color:var(--red)' : ''}">${val === null ? '–' : fmt(val, d)}</div></div>`;
+  $('#calc-out').innerHTML = item('Garjas A', h.nA) + item('Push up', h.nPush) + item('Sit up', h.nSit) + item('Shuttle', h.nShuttle) + item('Rata B', h.rataB, 2) + item('NKA', h.nka, 2) +
+    `<div><small class="note">Hasil</small><div class="big" style="font-size:32px">${esc(h.huruf || '–')}</div><span class="chip ${h.status}">${esc(STATUS[h.status][0])}</span></div>`;
+}
+
+/* ---------- layar TV (tanpa login) ---------- */
+const PRODI_WARNA = ['#d7141a', '#1d5fd1', '#1d7f46', '#c06a00', '#7b3fc4', '#0e7c86'];
+const SCROLL_PX_PER_S = 30;
+const SCROLL_PAUSE_MS = 4000;
+const lastSeen = new Map();
+function layarCell(nilai, raw, unit, d = 0) {
+  if (nilai === null || nilai === undefined) return '<td class="em">·</td>';
+  return `<td class="${nilai < G.BATAS_MATERI ? 'lo' : ''}"><b>${fmt(nilai)}</b><small>${fmt(raw, d)}${unit}</small></td>`;
+}
+function layarRow(p, firstRender) {
+  const h = G.hitung(p);
+  const prev = lastSeen.get(p.id);
+  const changed = !firstRender && prev !== undefined && prev !== p.updatedAt;
+  lastSeen.set(p.id, p.updatedAt);
+  const nka = h.nka === null ? '<td class="em">·</td>' : `<td class="nka st-${h.status}"><b>${fmt(h.nka, 1)}</b><small>${esc(h.huruf)} · ${esc(STATUS[h.status][0])}</small></td>`;
+  return `<tr class="${changed ? 'flash' : ''}"><td>${bib(p)}</td><td class="nm">${esc(p.nama)}</td>${layarCell(h.nA, h.meter, ' m')}${layarCell(h.nPush, p.pushUp, 'x')}${layarCell(h.nSit, p.sitUp, 'x')}${layarCell(h.nShuttle, p.shuttle, '"', 2)}${nka}</tr>`;
+}
+function renderLayar() {
+  const box = $('#quads');
+  const gel = $('#l-gel').value;
+  const rows = semua().filter((p) => !gel || String(p.gelombang ?? '') === gel);
+  if (!rows.length) {
+    box.innerHTML = `<div class="lempty">${S.loaded ? 'Belum ada peserta untuk ditampilkan.' : 'Memuat data…'}</div>`;
+    S.keys.l = '';
+    return;
+  }
+  const prodis = [...new Set(rows.map((p) => p.prodi || 'Tanpa prodi'))].sort(natural);
+  const sig = gel + '|' + prodis.join('|');
+  const firstRender = S.keys.l !== sig;
+  if (firstRender) {
+    const cols = prodis.length <= 1 ? 1 : (prodis.length <= 4 ? 2 : 3);
+    box.style.setProperty('--qc', cols);
+    box.style.setProperty('--qr', Math.ceil(prodis.length / cols));
+    box.innerHTML = prodis.map((pr, i) => `<div class="quad" style="--q:${PRODI_WARNA[i % PRODI_WARNA.length]}"><div class="qh"><b>${esc(pr)}</b><span data-qn></span></div>
+      <div class="qs"><table><colgroup><col style="width:9%"><col><col style="width:11%"><col style="width:10%"><col style="width:10%"><col style="width:11%"><col style="width:15%"></colgroup>
+      <thead><tr><th>Dada</th><th style="text-align:left">Nama</th><th>Lari</th><th>Push up</th><th>Sit up</th><th>Shuttle</th><th>NKA</th></tr></thead><tbody></tbody></table></div></div>`).join('');
+    S.keys.l = sig;
+  }
+  $$('.quad', box).forEach((q, i) => {
+    const list = rows.filter((p) => (p.prodi || 'Tanpa prodi') === prodis[i]);
+    const done = list.filter((p) => G.hitung(p).nka !== null).length;
+    $('[data-qn]', q).textContent = `${list.length} peserta · ${done} lengkap`;
+    $('tbody', q).innerHTML = list.map((p) => layarRow(p, firstRender)).join('');
+  });
+}
+function autoScroll(ts) {
+  if (S.tab === 'layar') {
+    $$('#quads .qs').forEach((el) => {
+      const st = el.autoState || (el.autoState = { pos: 0, hold: ts + SCROLL_PAUSE_MS, last: ts, atEnd: false });
+      const dt = Math.min(100, ts - st.last);
+      st.last = ts;
+      const max = el.scrollHeight - el.clientHeight;
+      if (max <= 2) { el.scrollTop = 0; st.pos = 0; return; }
+      if (ts < st.hold) return;
+      if (st.atEnd) { st.atEnd = false; st.pos = 0; el.scrollTop = 0; st.hold = ts + SCROLL_PAUSE_MS; return; }
+      st.pos = Math.min(max, st.pos + (SCROLL_PX_PER_S * dt) / 1000);
+      el.scrollTop = st.pos;
+      if (st.pos >= max) { st.atEnd = true; st.hold = ts + SCROLL_PAUSE_MS; }
+    });
+  }
+  requestAnimationFrame(autoScroll);
+}
+function tickClock() {
+  if (S.tab === 'layar') $('#l-clock').textContent = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+async function pollLayar() {
+  if (S.polling) return;
+  S.polling = true;
+  try {
+    const res = await Api.layar(S.layarKode, S.v);
+    S.v = res.v;
+    $('#layar-keg').textContent = [res.kegiatan.periode, tglPanjang(res.kegiatan.tanggal)].filter(Boolean).join(' · ');
+    if (!res.unchanged) { S.peserta = new Map(res.peserta.map((p) => [p.id, p])); refreshFilters(); }
+    S.loaded = true;
+    showBanner('');
+    renderLayar();
+  } catch (e) {
+    showBanner(e.code === 'auth' ? 'Link layar tidak valid atau kegiatan sudah dihapus. Minta link baru ke admin.' : 'Koneksi ke server terputus. Mencoba lagi otomatis…');
+  } finally {
+    S.polling = false;
+  }
+}
+function startLayar(kode) {
+  S.layarKode = kode;
+  S.tab = 'layar';
+  document.body.classList.add('kiosk');
+  $('#v-layar').hidden = false;
+  tickClock();
+  renderLayar();
+  startPolling(pollLayar);
+}
+
+/* ---------- routing & login ---------- */
+function onData() { refreshFilters(); renderTab(); }
+const TABS = ['rekap', 'garjas-a', 'garjas-b', 'lembar', 'peserta', 'norma'];
+const ADMIN_TABS = ['lembar', 'peserta'];
+function renderTab() {
+  if (S.tab === 'layar') { renderLayar(); return; }
+  if (!S.session) return;
+  $$('[data-view]').forEach((v) => { v.hidden = v.dataset.view !== S.tab; });
+  $$('#tabs a').forEach((a) => { if (a.dataset.tab === S.tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  $('#filters').hidden = !['rekap', 'garjas-a', 'garjas-b', 'lembar'].includes(S.tab);
+  $('#kbar').hidden = S.tab === 'norma';
+  $('#f-status-wrap').hidden = S.tab !== 'rekap';
+  if (S.tab === 'rekap') renderRekap();
+  if (S.tab === 'garjas-a') renderCards('#cards-a', cardA, 'a');
+  if (S.tab === 'garjas-b') renderCards('#cards-b', cardB, 'b');
+  if (S.tab === 'lembar') renderLembar();
+  if (S.tab === 'peserta') { renderPesertaList(); loadMaster().then(renderMaster); }
+}
+function route() {
+  if (S.tab === 'layar') return;
+  const h = location.hash.slice(1);
+  const allowed = TABS.filter((t) => isAdmin() || !ADMIN_TABS.includes(t));
+  S.tab = allowed.includes(h) ? h : 'rekap';
+  renderTab();
+}
+function showApp() {
+  $('#v-login').hidden = true;
+  $('#nav').hidden = false;
+  $('#who-bar').hidden = false;
+  document.body.classList.toggle('role-testor', !isAdmin());
+  $('#who').textContent = isAdmin() ? 'Admin' : 'Testor';
+  renderKegiatanSel();
+  route();
+}
+async function login(pinValue, silent) {
+  const res = await Api.call('login', { pin: pinValue });
+  S.session = { pin: pinValue, role: res.role };
+  store.set(SESSION_KEY, JSON.stringify({ pin: pinValue }));
+  S.kegiatan = new Map(res.kegiatan.map((k) => [k.id, k]));
+  if (!silent) showBanner('');
+  showApp();
+  if (res.role === 'testor') selectKegiatan(res.kegiatanId);
+  else pickDefaultKegiatan();
+}
+function showLogin(msg) {
+  clearInterval(S.pollTimer);
+  $$('[data-view]').forEach((v) => { v.hidden = true; });
+  $('#nav').hidden = true; $('#kbar').hidden = true; $('#filters').hidden = true; $('#who-bar').hidden = true;
+  $('#v-login').hidden = false;
+  $('#login-msg').textContent = msg || '';
+  $('#login-pin').value = '';
+  $('#login-pin').focus();
+}
+function logout() {
+  S.session = null;
+  store.set(SESSION_KEY, null);
+  S.kid = null;
+  S.peserta = new Map();
+  showLogin('Anda sudah keluar.');
+}
+async function onLoginSubmit(e) {
+  e.preventDefault();
+  const btn = $('#login-go');
+  btn.disabled = true;
+  $('#login-msg').textContent = 'Memeriksa PIN…';
+  try { await login($('#login-pin').value.trim()); }
+  catch (err) { $('#login-msg').textContent = err.message; }
+  finally { btn.disabled = false; }
+}
+
+/* ---------- boot ---------- */
+function bindUi() {
+  $('#p-warna').innerHTML = G.WARNA_DADA.map((w) => `<option>${w}</option>`).join('');
+  ['#f-gel', '#f-warna', '#f-prodi', '#f-jk', '#f-status'].forEach((s) => $(s).addEventListener('change', renderTab));
+  $('#f-q').addEventListener('input', renderTab);
+  ['#cards-a', '#cards-b'].forEach((s) => { $(s).addEventListener('input', onCardInput); $(s).addEventListener('click', onStep); });
+  $('#seg-b').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-m]');
+    if (!b) return;
+    S.materi = b.dataset.m;
+    $$('#seg-b button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    renderTab();
+  });
+  $('#login-form').addEventListener('submit', onLoginSubmit);
+  $('#logout').addEventListener('click', logout);
+  $('#k-sel').addEventListener('change', (e) => selectKegiatan(e.target.value || null));
+  $('#k-new-btn').addEventListener('click', openNewKegiatan);
+  $('#k-new-cancel').addEventListener('click', () => { $('#k-new').hidden = true; });
+  $('#k-new').addEventListener('submit', onCreateKegiatan);
+  document.addEventListener('click', (e) => { if (e.target.closest('[data-open-new]')) openNewKegiatan(); });
+  $('#form-p').addEventListener('submit', onSubmitPeserta);
+  $('#p-cancel').addEventListener('click', () => fillForm(null));
+  $('#p-list').addEventListener('click', onPesertaListClick);
+  $('#p-list').addEventListener('input', onQuickEdit);
+  ['#t-angkatan', '#t-prodi', '#t-jk'].forEach((s) => $(s).addEventListener('change', renderMaster));
+  $('#t-q').addEventListener('input', renderMaster);
+  $('#t-list').addEventListener('change', onMasterClick);
+  $('#t-add').addEventListener('click', onAddMaster);
+  $('#d-go').addEventListener('click', onAturDada);
+  $('#d-max').addEventListener('input', renderVests);
+  $('#k-del').addEventListener('click', onDeleteKegiatan);
+  $('#k-pin-reset').addEventListener('click', onResetPin);
+  $('#k-layar-copy').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText($('#k-layar').textContent); $('#k-layar-copy').textContent = 'Tersalin'; }
+    catch { $('#k-layar-copy').textContent = 'Salin manual'; }
+    setTimeout(() => { $('#k-layar-copy').textContent = 'Salin'; }, 2000);
+  });
+  META_KEYS.forEach((k) => $('#m-' + k).addEventListener('change', saveMeta));
+  $('#lembar-list').addEventListener('click', (e) => { const b = e.target.closest('button[data-sheet]'); if (b) printSheets([effective(b.dataset.sheet)]); });
+  $('#lb-dl').addEventListener('click', () => printSheets(filtered(false)));
+  $('#calc').addEventListener('input', renderCalc);
+  $('#l-gel').addEventListener('change', () => { S.keys.l = ''; renderLayar(); });
+  const fsBtn = $('#l-full');
+  fsBtn.hidden = !document.documentElement.requestFullscreen;
+  fsBtn.addEventListener('click', () => { document.documentElement.requestFullscreen().catch(() => { fsBtn.hidden = true; }); });
+  window.addEventListener('hashchange', route);
+  window.addEventListener('beforeunload', (e) => {
+    if (!S.pending.size && !S.inflight.size) return;
+    [...S.pending.keys()].forEach(flush);
+    e.preventDefault();
+  });
+  setInterval(tickClock, 1000);
+  requestAnimationFrame(autoScroll);
+}
+
+async function boot() {
+  bindUi();
+  fillForm(null);
+  renderNorma();
+  if (!Api.configured()) {
+    showBanner('API belum diatur. Isi API_URL di config.js dengan URL Web App Apps Script (lihat README).');
+    return;
+  }
+  const kode = new URLSearchParams(location.search).get('layar');
+  if (kode) { startLayar(kode); return; }
+  let saved = null;
+  try { saved = JSON.parse(store.get(SESSION_KEY) || 'null'); } catch { saved = null; }
+  if (!saved || !saved.pin) { showLogin(); return; }
+  try { await login(saved.pin, true); }
+  catch (e) { showLogin(e.code === 'auth' ? 'PIN sudah tidak berlaku. Masukkan PIN baru.' : e.message); }
+}
+boot();
+})();

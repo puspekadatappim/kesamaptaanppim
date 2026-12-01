@@ -1,0 +1,223 @@
+/* Perhitungan nilai Tes Kesamaptaan PPI Madiun
+ * Sumber: Pedoman Pola Pengasuhan Taruna 2025, 6.5 dan Lampiran VII (Tabel L.VII.2).
+ * Dipakai oleh index.html (window.Garjas) dan oleh tes Node (module.exports). */
+(function (root) {
+  'use strict';
+
+  const LARI_PUTARAN_M = 600;
+  const BATAS_LULUS_NKA = 67;
+  const BATAS_MATERI = 42;
+
+  // Lari 12 menit, Taruna: turun 19 m per poin (3507 untuk nilai 100 sampai 1626 untuk nilai 1).
+  const LARI_TARUNA = Array.from({ length: 100 }, (_, i) => 3507 - 19 * i);
+
+  // Lari 12 menit, Taruni: disalin apa adanya dari tabel (tidak linear di beberapa baris). Indeks 0 = nilai 100.
+  const LARI_TARUNI = [
+    2630, 2619, 2608, 2597, 2586, 2575, 2564, 2553, 2542, 2531,
+    2520, 2509, 2498, 2487, 2476, 2465, 2454, 2443, 2432, 2421,
+    2410, 2399, 2388, 2377, 2366, 2355, 2344, 2333, 2322, 2311,
+    2300, 2289, 2278, 2267, 2256, 2245, 2234, 2223, 2212, 2201,
+    2190, 2179, 2168, 2157, 2146, 2135, 2124, 2113, 2102, 2088,
+    2074, 2060, 2046, 2033, 2019, 2005, 1992, 1979, 1966, 1953,
+    1940, 1936, 1927, 1914, 1901, 1888, 1875, 1862, 1849, 1823,
+    1810, 1797, 1783, 1775, 1769, 1741, 1727, 1714, 1701, 1672,
+    1667, 1642, 1627, 1612, 1597, 1582, 1567, 1552, 1537, 1522,
+    1507, 1492, 1477, 1447, 1432, 1417, 1402, 1387, 1372, 1357,
+  ];
+
+  // Push Up dan Sit Up 1 menit: pasangan [nilai, jumlah minimal].
+  const PUSH = {
+    L: [[100, 43], [95, 42], [90, 41], [85, 40], [80, 39], [75, 38], [70, 37], [65, 36], [60, 35], [55, 34],
+      [52, 33], [49, 32], [46, 31], [43, 30], [40, 29], [37, 28], [34, 27], [31, 26], [28, 25], [25, 24],
+      [22, 23], [19, 22], [16, 21], [13, 20], [10, 19], [7, 18], [4, 17], [1, 16]],
+    P: [[100, 28], [95, 27], [90, 26], [85, 25], [80, 24], [75, 23], [70, 22], [65, 21], [60, 20], [55, 19],
+      [51, 18], [47, 17], [42, 16], [37, 15], [32, 14], [28, 13], [23, 12], [18, 11], [13, 10], [8, 9], [3, 8]],
+  };
+  const SIT = {
+    L: [[100, 41], [95, 40], [90, 39], [85, 38], [80, 37], [75, 36], [70, 35], [65, 34], [60, 33], [55, 32],
+      [52, 31], [49, 30], [46, 29], [43, 28], [40, 27], [37, 26], [34, 25], [31, 24], [28, 23], [25, 22],
+      [22, 21], [19, 20], [16, 19], [13, 18], [10, 17], [7, 16], [4, 15], [1, 14]],
+    P: [[100, 42], [95, 41], [90, 40], [85, 39], [80, 38], [75, 37], [70, 36], [65, 35], [60, 34], [55, 33],
+      [53, 32], [50, 31], [46, 30], [44, 29], [42, 28], [37, 27], [34, 26], [32, 25], [30, 24], [27, 23],
+      [24, 22], [22, 21], [20, 20], [18, 19], [15, 18], [12, 17], [10, 16], [8, 15], [6, 14], [4, 13], [2, 12]],
+  };
+
+  // Shuttle Run 3x bolak-balik: batas waktu naik 0,1 detik per poin, disimpan dalam persepuluh detik.
+  const SHUTTLE_BASE_DS = { L: 159, P: 172 };
+
+  const HURUF = [
+    [86, 'A', 4.0], [81, 'A-', 3.75], [76, 'B+', 3.5], [71, 'B', 3.0], [66, 'B-', 2.75],
+    [61, 'C+', 2.5], [51, 'C', 2.0], [45, 'D', 1.0], [-Infinity, 'E', 0.0],
+  ];
+
+  const MATERI = [
+    ['nA', 'Garjas A (Lari)'],
+    ['nPush', 'Push Up'],
+    ['nSit', 'Sit Up'],
+    ['nShuttle', 'Shuttle Run'],
+  ];
+
+  const round2 = (x) => Math.round(x * 100) / 100;
+  const isNum = (x) => typeof x === 'number' && Number.isFinite(x);
+  const jkKey = (jk) => (jk === 'P' ? 'P' : 'L');
+
+  function jarakLari(putaran, lebih) {
+    if (!isNum(putaran)) return null;
+    return putaran * LARI_PUTARAN_M + (isNum(lebih) ? lebih : 0);
+  }
+
+  function nilaiLari(jk, meter) {
+    if (!isNum(meter)) return null;
+    const table = jkKey(jk) === 'P' ? LARI_TARUNI : LARI_TARUNA;
+    const idx = table.findIndex((min) => meter >= min);
+    return idx === -1 ? 0 : 100 - idx;
+  }
+
+  function nilaiJumlah(table, jk, jumlah) {
+    if (!isNum(jumlah)) return null;
+    const row = table[jkKey(jk)].find(([, min]) => jumlah >= min);
+    return row ? row[0] : 0;
+  }
+
+  const nilaiPushUp = (jk, n) => nilaiJumlah(PUSH, jk, n);
+  const nilaiSitUp = (jk, n) => nilaiJumlah(SIT, jk, n);
+
+  function batasShuttle(jk, nilai) {
+    return (SHUTTLE_BASE_DS[jkKey(jk)] + (100 - nilai)) / 10;
+  }
+
+  function nilaiShuttle(jk, detik) {
+    if (!isNum(detik) || detik <= 0) return null;
+    const tDs = round2(detik) * 10;
+    const base = SHUTTLE_BASE_DS[jkKey(jk)];
+    for (let nilai = 100; nilai >= 1; nilai -= 1) {
+      if (tDs <= base + (100 - nilai) + 1e-9) return nilai;
+    }
+    return 0;
+  }
+
+  function konversi(nka) {
+    if (!isNum(nka)) return null;
+    const v = round2(nka);
+    const [, huruf, angka] = HURUF.find(([min]) => v >= min);
+    return { huruf, angka };
+  }
+
+  function tentukanStatus(p, n) {
+    if (p.izin === 'tidak') return { status: 'medis', keterangan: 'Tidak diizinkan tim medis', gagal: [] };
+    if (n.nka === null) return { status: 'belum', keterangan: 'Data belum lengkap', gagal: [] };
+    const gagal = MATERI.filter(([k]) => n[k] < BATAS_MATERI).map(([, label]) => label);
+    if (n.nka < BATAS_LULUS_NKA) {
+      return { status: 'ulang-semua', keterangan: 'Ujian ulang seluruh materi (Garjas A dan B)', gagal };
+    }
+    if (gagal.length) return { status: 'ulang-materi', keterangan: 'Ujian ulang materi: ' + gagal.join(', '), gagal };
+    return { status: 'lulus', keterangan: 'Lulus', gagal };
+  }
+
+  /** Hitung seluruh nilai seorang peserta. Tidak mengubah objek masukan. */
+  function hitung(p) {
+    const jk = jkKey(p.jk);
+    const meter = jarakLari(p.lariPutaran, p.lariLebih);
+    const nA = nilaiLari(jk, meter);
+    const nPush = nilaiPushUp(jk, p.pushUp);
+    const nSit = nilaiSitUp(jk, p.sitUp);
+    const nShuttle = nilaiShuttle(jk, p.shuttle);
+    const lengkapB = [nPush, nSit, nShuttle].every(isNum);
+    const rataB = lengkapB ? (nPush + nSit + nShuttle) / 3 : null;
+    const nka = isNum(nA) && lengkapB ? round2((nA + rataB) / 2) : null;
+    const n = { meter, nA, nPush, nSit, nShuttle, rataB, nka };
+    const konv = konversi(nka) || { huruf: null, angka: null };
+    return Object.freeze({ ...n, ...konv, ...tentukanStatus(p, n) });
+  }
+
+  /** Baris tabel norma 100..1 untuk tampilan referensi. */
+  function tabelNorma() {
+    const sparse = (t, jk, nilai) => {
+      const row = t[jk].find(([v]) => v === nilai);
+      return row ? row[1] : null;
+    };
+    return Array.from({ length: 100 }, (_, i) => {
+      const nilai = 100 - i;
+      return {
+        nilai,
+        lariL: LARI_TARUNA[i], lariP: LARI_TARUNI[i],
+        pushL: sparse(PUSH, 'L', nilai), pushP: sparse(PUSH, 'P', nilai),
+        sitL: sparse(SIT, 'L', nilai), sitP: sparse(SIT, 'P', nilai),
+        shuttleL: batasShuttle('L', nilai), shuttleP: batasShuttle('P', nilai),
+      };
+    });
+  }
+
+  // Rompi nomor dada: 5 warna x 10 nomor per gelombang (50 peserta, sesuai kapasitas lintasan lari).
+  const WARNA_DADA = ['Merah', 'Kuning', 'Abu-abu', 'Hijau Tua', 'Hijau Muda'];
+  const NOMOR_PER_WARNA = 10;
+  const PER_GELOMBANG = WARNA_DADA.length * NOMOR_PER_WARNA;
+
+  // Stok rompi tiap warna bernomor 1..maxNo, dipakai per blok 10 nomor (1-10, 11-20, ...).
+  // Satu gelombang = 5 warna, masing-masing satu blok, dengan blok berbeda (nomor tidak berulang dalam gelombang).
+  // Setiap pasangan (warna, blok) dipakai sekali sepanjang tes, sehingga gelombang berikutnya memakai nomor
+  // yang sama dengan warna ditukar. Banyak gelombang maksimum = banyak blok.
+  const jumlahBlok = (maxNo) => Math.floor(maxNo / NOMOR_PER_WARNA);
+  function kapasitasRompi(maxNo = 50) {
+    const blok = jumlahBlok(maxNo);
+    return blok < WARNA_DADA.length ? 0 : blok * PER_GELOMBANG;
+  }
+
+  /** Blok dikelompokkan per 5 agar 5 gelombang pertama memakai nomor 1-50 dengan warna ditukar.
+   *  Sisa blok hanya digabung ke kelompok terakhir bila gelombang yang diperlukan melebihi kelompok penuh. */
+  function kelompokBlok(blok, gelPerlu) {
+    const w = WARNA_DADA.length;
+    const n = Math.floor(blok / w);
+    const gabungSisa = gelPerlu > n * w;
+    return Array.from({ length: n }, (_, i) => ({
+      base: i * w,
+      size: gabungSisa && i === n - 1 ? blok - i * w : w,
+    }));
+  }
+
+  function blokUntuk(kelompok, gel, warnaIdx) {
+    let sisa = gel;
+    for (const { base, size } of kelompok) {
+      if (sisa < size) return base + (((warnaIdx - sisa) % size) + size) % size;
+      sisa -= size;
+    }
+    return null;
+  }
+
+  /** Bagi gelombang, warna, dan nomor dada. Melempar RangeError bila stok rompi tidak cukup. */
+  function aturDada(ids, maxNo = 50) {
+    const kap = kapasitasRompi(maxNo);
+    if (!kap) throw new RangeError(`Stok rompi minimal nomor 1-50 per warna untuk satu gelombang (sekarang 1-${maxNo}).`);
+    if (ids.length > kap) throw new RangeError(`Stok rompi nomor 1-${maxNo} hanya cukup untuk ${kap} peserta (${kap / PER_GELOMBANG} gelombang); ada ${ids.length} peserta.`);
+    const kelompok = kelompokBlok(jumlahBlok(maxNo), Math.ceil(ids.length / PER_GELOMBANG));
+    return ids.map((id, i) => {
+      const gel = Math.floor(i / PER_GELOMBANG);
+      const pos = i % PER_GELOMBANG;
+      const warnaIdx = Math.floor(pos / NOMOR_PER_WARNA);
+      const blok = blokUntuk(kelompok, gel, warnaIdx);
+      return { id, gelombang: String(gel + 1), warna: WARNA_DADA[warnaIdx], noDada: String(blok * NOMOR_PER_WARNA + (pos % NOMOR_PER_WARNA) + 1) };
+    });
+  }
+
+  /** Id peserta yang memakai rompi (warna + nomor) yang sama dengan peserta lain. */
+  function duplikatDada(list) {
+    const byKey = new Map();
+    list.forEach((p) => {
+      const w = String(p.warna || '').trim().toLowerCase();
+      const n = String(p.noDada || '').trim().replace(/^0+(?=\d)/, '');
+      if (!w || !n) return;
+      const k = w + '#' + n;
+      byKey.set(k, [...(byKey.get(k) || []), p.id]);
+    });
+    return new Set([...byKey.values()].filter((ids) => ids.length > 1).flat());
+  }
+
+  const api = Object.freeze({
+    LARI_PUTARAN_M, BATAS_LULUS_NKA, BATAS_MATERI, HURUF, PUSH, SIT, LARI_TARUNA, LARI_TARUNI, WARNA_DADA, PER_GELOMBANG,
+    jarakLari, nilaiLari, nilaiPushUp, nilaiSitUp, nilaiShuttle, batasShuttle, konversi, hitung, tabelNorma, round2,
+    aturDada, duplikatDada, kapasitasRompi,
+  });
+
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.Garjas = api;
+})(typeof window !== 'undefined' ? window : globalThis);
