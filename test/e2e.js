@@ -9,7 +9,7 @@ function seed(g) {
   const adminPin = g.ctx.setup();
   const prodi = ['D3 MTP', 'D3 TBJP', 'D3 TEP', 'D3 TMP'];
   const rows = [['Angkatan', 'NIT', 'Nama', 'Jenis Kelamin', 'Tingkat', 'Program Studi', 'Jenis', 'Status']];
-  for (let i = 0; i < 120; i++) rows.push(['12 (2025)', 2510000 + i, 'Taruna Uji ' + i, i % 5 ? 'Laki - laki' : 'Perempuan', 2, prodi[i % 4], 'Mandiri', i % 17 ? 'Aktif' : 'Cuti']);
+  for (let i = 0; i < 120; i++) rows.push([i % 3 ? '12 (2025)' : '11 (2024)', 2510000 + i, 'Taruna Uji ' + i, i % 5 ? 'Laki - laki' : 'Perempuan', i % 3 ? 2 : 3, prodi[i % 4], 'Mandiri', i % 17 ? 'Aktif' : 'Cuti']);
   g.ss.getSheetByName('Taruna').getRange(1, 1, rows.length, 8).setValues(rows);
   return adminPin;
 }
@@ -43,6 +43,9 @@ async function wire(ctx, g, errs) {
   await pg.evaluate(() => { location.hash = 'peserta'; });
   await pg.waitForSelector('#t-all');
   console.log('master:', await pg.textContent('#m-info'));
+  console.log('opsi tingkat:', await pg.$$eval('#t-tingkat option', (o) => o.map((x) => x.textContent).join(' | ')));
+  await pg.selectOption('#t-tingkat', 'Tingkat 2');
+  console.log('baris tingkat 2:', await pg.locator('#t-list tbody tr').count());
   await pg.check('#t-all'); await pg.click('#t-add');
   await pg.waitForFunction(() => /ditambahkan/.test(document.querySelector('#t-msg').textContent));
   console.log('add:', await pg.textContent('#t-msg'));

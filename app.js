@@ -345,13 +345,14 @@ async function loadMaster() {
     return;
   }
   if (!S.master.length) { $('#m-info').textContent = 'Sheet "Taruna" masih kosong. Tempel data dari Excel database taruna ke sheet tersebut (baris pertama = judul kolom).'; return; }
-  fillSelect($('#t-angkatan'), uniq(S.master.map((t) => t.angkatan)), 'Semua angkatan');
+  fillSelect($('#t-tingkat'), uniq(S.master.map(tingkatLabel)), 'Semua tingkat');
   fillSelect($('#t-prodi'), uniq(S.master.map((t) => t.prodi)), 'Semua prodi');
   renderMaster();
 }
+const tingkatLabel = (t) => (t.tingkat === null || t.tingkat === undefined || t.tingkat === '' ? '' : 'Tingkat ' + t.tingkat);
 function masterFiltered() {
-  const a = $('#t-angkatan').value; const pr = $('#t-prodi').value; const jk = $('#t-jk').value; const q = $('#t-q').value.trim().toLowerCase();
-  return (S.master || []).filter((t) => (!a || t.angkatan === a) && (!pr || t.prodi === pr) && (!jk || t.jk === jk) && (!q || t.nama.toLowerCase().includes(q) || t.nit.includes(q)));
+  const tk = $('#t-tingkat').value; const pr = $('#t-prodi').value; const jk = $('#t-jk').value; const q = $('#t-q').value.trim().toLowerCase();
+  return (S.master || []).filter((t) => (!tk || tingkatLabel(t) === tk) && (!pr || t.prodi === pr) && (!jk || t.jk === jk) && (!q || t.nama.toLowerCase().includes(q) || t.nit.includes(q)));
 }
 function renderMaster() {
   if (!S.master || !S.master.length) return;
@@ -361,11 +362,11 @@ function renderMaster() {
   [...S.picked].forEach((nit) => { if (inKeg.has(nit)) S.picked.delete(nit); });
   const allOn = free.length > 0 && free.every((t) => S.picked.has(t.nit));
   $('#m-info').textContent = `${S.master.length} taruna aktif (status Aktif saja). ${S.peserta.size ? `${S.peserta.size} sudah menjadi peserta kegiatan ini.` : ''}`;
-  $('#t-list').innerHTML = `<table><thead><tr><th><input type="checkbox" id="t-all" aria-label="Pilih semua yang tampil" ${allOn ? 'checked' : ''} ${free.length ? '' : 'disabled'}></th><th>Nama</th><th>NIT</th><th>JK</th><th>Prodi</th><th>Angkatan</th></tr></thead><tbody>` +
+  $('#t-list').innerHTML = `<table><thead><tr><th><input type="checkbox" id="t-all" aria-label="Pilih semua yang tampil" ${allOn ? 'checked' : ''} ${free.length ? '' : 'disabled'}></th><th>Nama</th><th>NIT</th><th>JK</th><th>Prodi</th><th>Tingkat</th><th>Angkatan</th></tr></thead><tbody>` +
     (rows.map((t) => {
       const taken = inKeg.has(t.nit);
-      return `<tr class="${taken ? 'taken' : ''}"><td><input type="checkbox" data-nit="${esc(t.nit)}" ${taken || S.picked.has(t.nit) ? 'checked' : ''} ${taken ? 'disabled' : ''} aria-label="Pilih ${esc(t.nama)}"></td><td class="name">${esc(t.nama)}${taken ? ' <small>(sudah peserta)</small>' : ''}</td><td>${esc(t.nit)}</td><td>${esc(t.jk)}</td><td>${esc(t.prodi)}</td><td>${esc(t.angkatan)}</td></tr>`;
-    }).join('') || '<tr><td colspan="6" class="note">Tidak ada taruna yang cocok.</td></tr>') + '</tbody></table>';
+      return `<tr class="${taken ? 'taken' : ''}"><td><input type="checkbox" data-nit="${esc(t.nit)}" ${taken || S.picked.has(t.nit) ? 'checked' : ''} ${taken ? 'disabled' : ''} aria-label="Pilih ${esc(t.nama)}"></td><td class="name">${esc(t.nama)}${taken ? ' <small>(sudah peserta)</small>' : ''}</td><td>${esc(t.nit)}</td><td>${esc(t.jk)}</td><td>${esc(t.prodi)}</td><td>${esc(t.tingkat ?? '')}</td><td>${esc(t.angkatan)}</td></tr>`;
+    }).join('') || '<tr><td colspan="7" class="note">Tidak ada taruna yang cocok.</td></tr>') + '</tbody></table>';
   const n = S.picked.size;
   $('#t-add').disabled = !n || noKegiatan();
   $('#t-add').textContent = n ? `Tambahkan ${n} taruna ke kegiatan` : 'Tambahkan ke kegiatan';
@@ -405,7 +406,7 @@ async function onAddMaster() {
 /* ---------- nomor dada ---------- */
 const URUT = {
   prodi: (a, b) => natural(a.prodi, b.prodi) || natural(a.nama, b.nama),
-  angkatan: (a, b) => natural(a.angkatan, b.angkatan) || natural(a.prodi, b.prodi) || natural(a.nama, b.nama),
+  tingkat: (a, b) => natural(a.tingkat, b.tingkat) || natural(a.prodi, b.prodi) || natural(a.nama, b.nama),
   jk: (a, b) => natural(a.jk, b.jk) || natural(a.prodi, b.prodi) || natural(a.nama, b.nama),
   nama: (a, b) => natural(a.nama, b.nama),
 };
@@ -855,7 +856,7 @@ function bindUi() {
   $('#p-cancel').addEventListener('click', () => fillForm(null));
   $('#p-list').addEventListener('click', onPesertaListClick);
   $('#p-list').addEventListener('input', onQuickEdit);
-  ['#t-angkatan', '#t-prodi', '#t-jk'].forEach((s) => $(s).addEventListener('change', renderMaster));
+  ['#t-tingkat', '#t-prodi', '#t-jk'].forEach((s) => $(s).addEventListener('change', renderMaster));
   $('#t-q').addEventListener('input', renderMaster);
   $('#t-list').addEventListener('change', onMasterClick);
   $('#t-add').addEventListener('click', onAddMaster);
