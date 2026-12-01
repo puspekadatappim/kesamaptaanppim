@@ -10,7 +10,7 @@ Pedoman Pola Pengasuhan Taruna 2025 butir 6.5 dan Lampiran VII.
 | Peran | Cara masuk | Bisa |
 |---|---|---|
 | Admin | PIN admin (8 digit) | Membuat kegiatan, memilih peserta dari database taruna, membagi nomor dada, mencetak lembar, mengunduh rekap |
-| Testor | PIN testor per kegiatan (6 digit) | Mencatat Garjas A dan B, melihat rekap |
+| Testor | PIN kegiatan (6 digit) + pilih nama sendiri | Hanya mencatat pos yang ditugaskan admin (Garjas A, Push Up, Sit Up, atau Shuttle Run) |
 | Layar TV | Link `?layar=KODE`, **tanpa login** | Melihat nilai live, 4 kuadran per prodi, gulir otomatis |
 
 Data pribadi taruna **tidak** disimpan di repo ini; semuanya ada di Google Sheet dan hanya bisa diambil lewat API dengan PIN.
@@ -22,9 +22,11 @@ Data pribadi taruna **tidak** disimpan di repo ini; semuanya ada di Google Sheet
 2. Hapus isi `Code.gs` bawaan, tempel isi [`apps-script/Code.gs`](apps-script/Code.gs), lalu **Simpan**.
 3. Di **Setelan proyek** (ikon roda gigi), centang *Tampilkan file manifes "appsscript.json"*, lalu samakan isinya dengan [`apps-script/appsscript.json`](apps-script/appsscript.json).
 4. Pilih fungsi **`setup`** di toolbar → **Jalankan** → izinkan akses. Buka **Log eksekusi**: catat **PIN admin** yang muncul.
-   Sheet `Kegiatan`, `Peserta`, dan `Taruna` otomatis dibuat.
+   Sheet `Kegiatan`, `Peserta`, `Taruna`, `Pegawai`, `Testor`, dan `Log` otomatis dibuat.
+   `setup` aman dijalankan ulang setelah memperbarui `Code.gs`: data lama tidak berubah.
 5. Buka sheet **Taruna**, tempel seluruh isi Excel database taruna (baris pertama judul kolom:
    `Angkatan, NIT, Nama, Jenis Kelamin, Tingkat, Program Studi, Jenis, Status, ...`). Hanya status **Aktif** yang dipakai.
+   Buka sheet **Pegawai**, tempel daftar pegawai (baris pertama judul kolom minimal `Nama`; `NIP` dan `Jabatan`/`Unit` dipakai bila ada).
 6. **Terapkan → Deployment baru** → jenis **Aplikasi web**:
    - Jalankan sebagai: **Saya**
    - Yang memiliki akses: **Siapa saja**
@@ -43,11 +45,14 @@ Data pribadi taruna **tidak** disimpan di repo ini; semuanya ada di Google Sheet
 - Ganti PIN admin: jalankan fungsi `gantiPinAdmin` di editor Apps Script, lihat log.
 
 ## Alur di hari tes
-1. Admin membuat kegiatan, memilih peserta (per angkatan/prodi), membagi nomor dada.
-2. Admin membagikan **PIN testor** ke petugas; mengganti PIN di akhir kegiatan menonaktifkan PIN lama.
-3. Buka **link layar TV** di browser TV/laptop → tombol *Layar penuh*.
-4. Testor mencatat di HP (Garjas A: putaran + kelebihan jarak; Garjas B: pilih pos).
-5. Admin mencetak lembar per peserta dan mengunduh rekap CSV.
+1. Admin membuat kegiatan, memilih peserta (per tingkat/prodi), membagi nomor dada.
+2. Di tab **Testor**, admin menugaskan pegawai ke tiap pos (opsional: warna kelompok untuk Garjas A).
+3. Admin membagikan **PIN kegiatan** ke petugas. Testor masuk, memilih namanya, dan hanya bisa mengisi posnya;
+   server menolak input di luar pos. Setiap input tercatat di sheet **Log** (waktu, testor, pos, peserta, perubahan).
+   Mengganti PIN di akhir kegiatan menonaktifkan PIN lama. Kegiatan tanpa penugasan testor tetap bisa diisi dengan PIN saja.
+4. Buka **link layar TV** di browser TV/laptop → tombol *Layar penuh*.
+5. Testor mencatat di HP (Garjas A: putaran + kelebihan jarak; Garjas B: pilih pos).
+6. Admin mencetak lembar per peserta dan mengunduh rekap CSV.
 
 ## Pengembangan
 ```bash

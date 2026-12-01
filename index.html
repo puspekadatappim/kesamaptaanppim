@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="app-version" content="202612010958">
+<meta name="app-version" content="202612011421">
 <title>Tes Kesamaptaan PPI Madiun</title>
 <link rel="icon" href="assets/logo.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=202612010958">
+<link rel="stylesheet" href="styles.css?v=202612011421">
 </head>
 <body>
 <header class="top gut">
@@ -30,6 +30,7 @@
   <a href="#garjas-b" data-tab="garjas-b">Garjas B</a>
   <a href="#lembar" data-tab="lembar" class="admin-only">Lembar Peserta</a>
   <a href="#peserta" data-tab="peserta" class="admin-only">Peserta</a>
+  <a href="#testor" data-tab="testor" class="admin-only">Testor</a>
   <a href="#norma" data-tab="norma">Norma &amp; Kalkulator</a>
 </div></nav>
 
@@ -44,6 +45,14 @@
       <button class="primary" type="submit" id="login-go">Masuk</button>
       <p class="note" id="login-msg" style="margin:0"></p>
     </form>
+  </section>
+
+  <section class="pilih" id="v-pilih" hidden>
+    <h2>Siapa Anda?</h2>
+    <p class="note">Pilih nama Anda. Halaman hanya menampilkan pos tes yang ditugaskan admin kepada Anda.</p>
+    <label class="pilih-cari">Cari nama<input type="search" id="pilih-q" placeholder="Ketik nama"></label>
+    <div id="pilih-list"></div>
+    <button type="button" id="pilih-batal">Ganti PIN</button>
   </section>
 
   <div class="kbar" id="kbar" hidden>
@@ -171,6 +180,25 @@
     <div class="scroll" id="p-list"></div>
   </section>
 
+  <section id="v-testor" data-view="testor" hidden>
+    <div class="grid2">
+      <div class="panel">
+        <h3>1 · Pilih pegawai</h3>
+        <p class="note" id="pg-info">Memuat daftar pegawai…</p>
+        <div class="filters" style="margin-bottom:10px">
+          <label>Tugaskan ke pos<select id="pg-pos"></select></label>
+          <label style="flex:2 1 180px">Cari<input type="search" id="pg-q" placeholder="Nama, NIP, atau jabatan"></label>
+        </div>
+        <div class="tall" id="pg-list"></div>
+      </div>
+      <div class="panel">
+        <h3>2 · Testor per pos <span class="note" id="ts-count"></span></h3>
+        <p class="note">Testor masuk dengan PIN kegiatan lalu memilih namanya; ia hanya bisa mengisi pos ini. Warna kelompok opsional: dipakai sebagai filter awal di HP testor.</p>
+        <div id="ts-list"></div>
+      </div>
+    </div>
+  </section>
+
   <section id="v-layar" data-view="layar" class="layar" hidden>
     <div class="lbar">
       <span class="logo"><img src="assets/logo.png" alt="Logo PPI Madiun"></span>
@@ -214,9 +242,9 @@
   </section>
 </div></main>
 
-<script src="config.js?v=202612010958"></script>
-<script src="api.js?v=202612010958"></script>
-<script src="scoring.js?v=202612010958"></script>
-<script src="app.js?v=202612010958"></script>
+<script src="config.js?v=202612011421"></script>
+<script src="api.js?v=202612011421"></script>
+<script src="scoring.js?v=202612011421"></script>
+<script src="app.js?v=202612011421"></script>
 </body>
 </html>

@@ -108,3 +108,83 @@ test('terlalu banyak PIN salah dikunci sementara', () => {
   for (let i = 0; i < 30; i++) g.post({ action: 'login', pin: 'x' + i });
   assert.equal(g.post({ action: 'login', pin: adminPin }).code, 'locked');
 });
+
+function siapTestor() {
+  const s = siap();
+  const peg = s.g.ss.getSheetByName('Pegawai');
+  peg.getRange(1, 1, 4, 3).setValues([
+    ['NIP', 'Nama', 'Jabatan'],
+    ['198700000000000001', 'Budi Santoso', 'Pengasuh'],
+    ['198700000000000002', 'Sri Wahyuni', 'Pengasuh'],
+    ['198700000000000003', 'Agus Salim', 'Dosen'],
+  ]);
+  const ids = s.admin('peserta.add', { kegiatanId: s.keg.id, rows: [{ nama: 'A', jk: 'L', warna: 'Merah' }, { nama: 'B', jk: 'P', warna: 'Kuning' }] }).data.added.map((p) => p.id);
+  return { ...s, ids };
+}
+
+test('pegawai.list membaca sheet Pegawai (khusus admin)', () => {
+  const { g, admin, keg } = siapTestor();
+  const list = admin('pegawai.list').data;
+  assert.deepEqual(list.map((p) => p.nama), ['Budi Santoso', 'Sri Wahyuni', 'Agus Salim']);
+  assert.equal(list[0].nip, '198700000000000001');
+  assert.equal(g.post({ action: 'pegawai.list', pin: keg.pinTestor }).code, 'forbidden');
+});
+
+test('admin menugaskan testor per pos; login testor menerima daftar nama dan pos', () => {
+  const { g, admin, keg } = siapTestor();
+  const res = admin('testor.add', { kegiatanId: keg.id, rows: [{ nip: '198700000000000001', nama: 'Budi Santoso', pos: 'A', warna: 'Merah' }, { nip: '198700000000000002', nama: 'Sri Wahyuni', pos: 'B1' }] });
+  assert.equal(res.ok, true, res.error);
+  assert.equal(admin('testor.add', { kegiatanId: keg.id, rows: [{ nama: 'X', pos: 'Z' }] }).code, 'invalid');
+  const login = g.post({ action: 'login', pin: keg.pinTestor }).data;
+  assert.deepEqual(login.testor.map((t) => [t.nama, t.pos, t.warna]), [['Budi Santoso', 'A', 'Merah'], ['Sri Wahyuni', 'B1', '']]);
+  assert.equal(login.testor[0].nip, undefined, 'NIP tidak dikirim ke perangkat testor');
+});
+
+test('testor hanya bisa mengisi kolom posnya sendiri', () => {
+  const { g, admin, keg, ids } = siapTestor();
+  const [budi, sri] = admin('testor.add', { kegiatanId: keg.id, rows: [{ nama: 'Budi Santoso', pos: 'A' }, { nama: 'Sri Wahyuni', pos: 'B1' }] }).data.added;
+  const upd = (testorId, patch) => g.post({ action: 'peserta.update', pin: keg.pinTestor, kegiatanId: keg.id, id: ids[0], testorId, patch });
+  assert.equal(upd(budi.id, { lariPutaran: 5, lariLebih: 32 }).ok, true);
+  assert.equal(upd(budi.id, { pushUp: 30 }).code, 'forbidden');
+  assert.equal(upd(sri.id, { pushUp: 30 }).ok, true);
+  assert.equal(upd(sri.id, { sitUp: 30 }).code, 'forbidden');
+  assert.equal(upd(undefined, { pushUp: 30 }).code, 'forbidden', 'tanpa nama testor ditolak bila kegiatan punya penugasan');
+  assert.equal(upd('tidak-ada', { pushUp: 30 }).code, 'forbidden');
+});
+
+test('kegiatan tanpa penugasan testor tetap menerima input dengan PIN saja', () => {
+  const { g, keg, ids } = siapTestor();
+  assert.equal(g.post({ action: 'peserta.update', pin: keg.pinTestor, kegiatanId: keg.id, id: ids[0], patch: { pushUp: 30 } }).ok, true);
+});
+
+test('setiap input tercatat di sheet Log dengan nama testor', () => {
+  const { g, admin, keg, ids } = siapTestor();
+  const [sri] = admin('testor.add', { kegiatanId: keg.id, rows: [{ nama: 'Sri Wahyuni', pos: 'B1' }] }).data.added;
+  g.post({ action: 'peserta.update', pin: keg.pinTestor, kegiatanId: keg.id, id: ids[1], testorId: sri.id, patch: { pushUp: 21 } });
+  const log = g.ss.getSheetByName('Log');
+  const last = log.getRange(log.getLastRow(), 1, 1, 8).getValues()[0];
+  assert.equal(last[3], 'Sri Wahyuni');
+  assert.equal(last[4], 'B1');
+  assert.equal(last[6], 'B');
+  assert.match(String(last[7]), /pushUp=21/);
+});
+
+test('ubah warna dan hapus penugasan; hapus kegiatan ikut menghapus penugasan', () => {
+  const { g, admin, keg } = siapTestor();
+  const [budi] = admin('testor.add', { kegiatanId: keg.id, rows: [{ nama: 'Budi Santoso', pos: 'A' }] }).data.added;
+  assert.equal(admin('testor.update', { kegiatanId: keg.id, id: budi.id, patch: { warna: 'Kuning' } }).data.warna, 'Kuning');
+  assert.equal(admin('testor.list', { kegiatanId: keg.id }).data[0].warna, 'Kuning');
+  admin('testor.delete', { kegiatanId: keg.id, ids: [budi.id] });
+  assert.equal(admin('testor.list', { kegiatanId: keg.id }).data.length, 0);
+  admin('testor.add', { kegiatanId: keg.id, rows: [{ nama: 'Sri Wahyuni', pos: 'B2' }] });
+  admin('kegiatan.delete', { kegiatanId: keg.id });
+  assert.equal(g.ss.getSheetByName('Testor').getLastRow(), 1);
+});
+
+test('setup() bisa dijalankan ulang dan menambah sheet baru tanpa merusak data lama', () => {
+  const { g, admin, keg } = siapTestor();
+  const before = admin('peserta.list', { kegiatanId: keg.id }).data.peserta.length;
+  g.ctx.setup();
+  assert.equal(admin('peserta.list', { kegiatanId: keg.id }).data.peserta.length, before);
+  assert.ok(g.ss.getSheetByName('Log') && g.ss.getSheetByName('Testor'));
+});

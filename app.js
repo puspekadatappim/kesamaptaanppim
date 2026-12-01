@@ -10,6 +10,12 @@ const WARNA = { Merah: ['#d7141a', '#fff'], Kuning: ['#ffd200', '#15181c'], 'Abu
 const STATUS = { lulus: ['Lulus', 'var(--ok)'], 'ulang-materi': ['Ulang materi', 'var(--warn)'], 'ulang-semua': ['Ulang seluruh', 'var(--red)'], belum: ['Belum lengkap', 'var(--grey)'], medis: ['Tidak diizinkan medis', '#555b63'] };
 const FIELDS = { lariPutaran: [0, 12, true], lariLebih: [0, 599, true], pushUp: [0, 150, true], sitUp: [0, 150, true], shuttle: [5, 60, false] };
 const META_KEYS = ['periode', 'tanggal', 'kota', 'koordinator', 'nip'];
+const POS = {
+  A: { label: 'Garjas A · Lari', tab: 'garjas-a', materi: null },
+  B1: { label: 'Push Up', tab: 'garjas-b', materi: 'push' },
+  B2: { label: 'Sit Up', tab: 'garjas-b', materi: 'sit' },
+  B3: { label: 'Shuttle Run', tab: 'garjas-b', materi: 'shuttle' },
+};
 const SAVE_DELAY_MS = 600;
 const BULK_CHUNK = 100;
 const SESSION_KEY = 'kesamaptaan-session';
@@ -18,7 +24,8 @@ const UPDATE_CHECK_MS = 60000;
 const KID_KEY = 'kesamaptaan-kid';
 
 const S = {
-  session: null, kegiatan: new Map(), kid: null, v: null, loaded: false, peserta: new Map(), pending: new Map(), sending: new Map(), saved: new Map(), localAt: new Map(), inflight: new Set(), timers: new Map(),
+  session: null, kegiatan: new Map(), kid: null, v: null, loaded: false, peserta: new Map(), testors: [], me: null, loginRes: null, warnaAwal: '', pegawai: null, tugas: [], tugasKid: null,
+  pending: new Map(), sending: new Map(), saved: new Map(), localAt: new Map(), inflight: new Set(), timers: new Map(),
   tab: 'rekap', materi: 'push', editId: null, keys: {}, master: null, picked: new Set(), pollTimer: null, layarKode: null, polling: false,
 };
 const isAdmin = () => S.session && S.session.role === 'admin';
@@ -131,7 +138,7 @@ async function flush(id) {
   S.inflight.add(id);
   setSync();
   try {
-    const res = await Api.call('peserta.update', { pin: pin(), kegiatanId: S.kid, id, patch });
+    const res = await Api.call('peserta.update', { pin: pin(), kegiatanId: S.kid, id, patch, testorId: S.me ? S.me.id : '' });
     S.peserta.set(id, res.peserta);
     S.localAt.set(id, res.peserta.updatedAt || Date.now());
     if (!S.pending.has(id)) S.saved.set(id, 'saved');
@@ -164,6 +171,7 @@ function refreshFilters() {
   fillSelect($('#l-gel'), gels, 'Semua');
   const warnaAda = uniq(all.map((p) => p.warna));
   fillSelect($('#f-warna'), [...G.WARNA_DADA.filter((w) => warnaAda.includes(w)), ...warnaAda.filter((w) => !G.WARNA_DADA.includes(w))], 'Semua warna');
+  if (S.warnaAwal && warnaAda.includes(S.warnaAwal)) { $('#f-warna').value = S.warnaAwal; S.warnaAwal = ''; }
   fillSelect($('#f-prodi'), uniq(all.map((p) => p.prodi)).sort(G.bandingProdi), 'Semua');
 }
 
@@ -589,6 +597,7 @@ function selectKegiatan(kid) {
   S.v = null;
   S.keys = {};
   S.picked.clear();
+  S.tugasKid = null;
   S.loaded = !kid;
   renderKegiatanSel();
   renderMeta();
@@ -796,10 +805,122 @@ function startLayar(kode) {
   startPolling(pollLayar);
 }
 
+/* ---------- penugasan testor (admin) ---------- */
+async function loadPegawai() {
+  if (S.pegawai || !isAdmin()) return;
+  try { S.pegawai = await Api.call('pegawai.list', { pin: pin() }); }
+  catch (e) { $('#pg-info').textContent = 'Daftar pegawai tidak dapat dimuat: ' + e.message; }
+}
+async function loadTugas() {
+  if (!isAdmin() || noKegiatan() || S.tugasKid === S.kid) return;
+  const kid = S.kid;
+  try { S.tugas = await Api.call('testor.list', { pin: pin(), kegiatanId: kid }); S.tugasKid = kid; }
+  catch (e) { showError(e); }
+}
+function renderTestorTab() {
+  drawTestor();
+  Promise.all([loadPegawai(), loadTugas()]).then(drawTestor);
+}
+const posChip = (pos) => `<span class="chip pos-chip">${esc(POS[pos] ? POS[pos].label : pos)}</span>`;
+function drawTestor() {
+  if (noKegiatan()) { $('#ts-list').innerHTML = emptyState(); $('#pg-list').innerHTML = ''; return; }
+  const peg = S.pegawai;
+  if (!peg) $('#pg-info').textContent = $('#pg-info').textContent || 'Memuat daftar pegawai…';
+  else if (!peg.length) $('#pg-info').textContent = 'Sheet "Pegawai" masih kosong. Tempel daftar pegawai ke sheet tersebut (baris pertama judul kolom: NIP, Nama, Jabatan).';
+  else $('#pg-info').textContent = `${peg.length} pegawai. Pilih pos, lalu tekan + pada nama pegawai.`;
+  const q = $('#pg-q').value.trim().toLowerCase();
+  const posDipilih = $('#pg-pos').value;
+  const tugasPer = (nama) => S.tugas.filter((t) => t.nama === nama);
+  $('#pg-list').innerHTML = peg && peg.length ? `<table><thead><tr><th>Nama</th><th>NIP</th><th>Bertugas di</th><th></th></tr></thead><tbody>` +
+    peg.map((g, i) => ({ g, i })).filter(({ g }) => !q || [g.nama, g.nip, g.jabatan].some((x) => String(x || '').toLowerCase().includes(q)))
+      .map(({ g, i }) => {
+        const sudah = tugasPer(g.nama);
+        const sama = sudah.some((t) => t.pos === posDipilih);
+        return `<tr><td class="name">${esc(g.nama)}${g.jabatan ? `<br><small class="note">${esc(g.jabatan)}</small>` : ''}</td><td>${esc(g.nip)}</td><td>${sudah.map((t) => posChip(t.pos)).join(' ')}</td>
+          <td><button type="button" data-pg="${i}" ${sama ? 'disabled' : ''} aria-label="Tugaskan ${esc(g.nama)} ke ${esc(POS[posDipilih].label)}">+</button></td></tr>`;
+      }).join('') + '</tbody></table>' : '';
+  const warnaOpt = (w) => ['', ...G.WARNA_DADA].map((x) => `<option value="${esc(x)}" ${x === (w || '') ? 'selected' : ''}>${esc(x || 'Semua warna')}</option>`).join('');
+  $('#ts-count').textContent = `(${S.tugas.length} orang)`;
+  $('#ts-list').innerHTML = Object.entries(POS).map(([kode, info]) => {
+    const list = S.tugas.filter((t) => t.pos === kode).sort((a, b) => natural(a.warna, b.warna) || natural(a.nama, b.nama));
+    return `<div class="ts-pos"><h4>${esc(info.label)} <span class="note">${list.length} testor</span></h4>` +
+      (list.length ? list.map((t) => `<div class="ts-row" data-tid="${esc(t.id)}"><span class="name">${esc(t.nama)}</span>
+        <select data-warna aria-label="Warna kelompok ${esc(t.nama)}">${warnaOpt(t.warna)}</select>
+        <button type="button" class="danger" data-del>Hapus</button></div>`).join('') : '<p class="note" style="margin:0">Belum ada testor.</p>') + '</div>';
+  }).join('');
+}
+async function onPegawaiClick(e) {
+  const b = e.target.closest('button[data-pg]');
+  if (!b || noKegiatan()) return;
+  const g = S.pegawai[Number(b.dataset.pg)];
+  b.disabled = true;
+  try {
+    const res = await Api.call('testor.add', { pin: pin(), kegiatanId: S.kid, rows: [{ nip: g.nip, nama: g.nama, pos: $('#pg-pos').value }] });
+    S.tugas = [...S.tugas, ...res.added];
+  } catch (err) { showError(err); }
+  drawTestor();
+}
+async function onTugasChange(e) {
+  const sel = e.target.closest('select[data-warna]');
+  if (!sel) return;
+  const id = sel.closest('[data-tid]').dataset.tid;
+  try {
+    const t = await Api.call('testor.update', { pin: pin(), kegiatanId: S.kid, id, patch: { warna: sel.value } });
+    S.tugas = S.tugas.map((x) => (x.id === id ? t : x));
+  } catch (err) { showError(err); }
+  drawTestor();
+}
+async function onTugasClick(e) {
+  const b = e.target.closest('button[data-del]');
+  if (!b) return;
+  if (b.dataset.armed !== '1') {
+    b.dataset.armed = '1'; b.textContent = 'Yakin?';
+    setTimeout(() => { b.dataset.armed = ''; b.textContent = 'Hapus'; }, 4000);
+    return;
+  }
+  const id = b.closest('[data-tid]').dataset.tid;
+  b.disabled = true;
+  try {
+    await Api.call('testor.delete', { pin: pin(), kegiatanId: S.kid, ids: [id] });
+    S.tugas = S.tugas.filter((x) => x.id !== id);
+  } catch (err) { showError(err); }
+  drawTestor();
+}
+
+/* ---------- pilih nama testor ---------- */
+function showPilih() {
+  clearInterval(S.pollTimer);
+  $('#v-login').hidden = true;
+  $('#v-pilih').hidden = false;
+  $('#pilih-q').value = '';
+  drawPilih();
+}
+function drawPilih() {
+  const q = $('#pilih-q').value.trim().toLowerCase();
+  $('#pilih-list').innerHTML = Object.entries(POS).map(([kode, info]) => {
+    const list = S.testors.filter((t) => t.pos === kode && (!q || t.nama.toLowerCase().includes(q))).sort((a, b) => natural(a.nama, b.nama));
+    if (!list.length) return '';
+    return `<h4>${esc(info.label)}</h4><div class="pilih-grid">` + list.map((t) => `<button type="button" data-tid="${esc(t.id)}"><b>${esc(t.nama)}</b>${t.warna ? `<small>Kelompok ${esc(t.warna)}</small>` : ''}</button>`).join('') + '</div>';
+  }).join('') || '<p class="note">Nama tidak ditemukan. Hubungi admin bila Anda belum ditugaskan.</p>';
+}
+function onPilih(e) {
+  const b = e.target.closest('button[data-tid]');
+  if (!b) return;
+  S.me = S.testors.find((t) => t.id === b.dataset.tid) || null;
+  if (!S.me) return;
+  store.set(SESSION_KEY, JSON.stringify({ pin: S.session.pin, testorId: S.me.id }));
+  masuk(S.loginRes);
+}
+
 /* ---------- routing & login ---------- */
 function onData() { refreshFilters(); renderTab(); }
-const TABS = ['rekap', 'garjas-a', 'garjas-b', 'lembar', 'peserta', 'norma'];
-const ADMIN_TABS = ['lembar', 'peserta'];
+const TABS = ['rekap', 'garjas-a', 'garjas-b', 'lembar', 'peserta', 'testor', 'norma'];
+const ADMIN_TABS = ['lembar', 'peserta', 'testor'];
+function allowedTabs() {
+  if (isAdmin()) return TABS;
+  if (S.me) return [POS[S.me.pos].tab];
+  return TABS.filter((t) => !ADMIN_TABS.includes(t));
+}
 function renderTab() {
   document.body.dataset.tab = S.tab;
   if (S.tab === 'layar') { renderLayar(); return; }
@@ -814,37 +935,55 @@ function renderTab() {
   if (S.tab === 'garjas-b') renderCards('#cards-b', cardB, 'b', headB);
   if (S.tab === 'lembar') renderLembar();
   if (S.tab === 'peserta') { renderPesertaList(); loadMaster().then(renderMaster); }
+  if (S.tab === 'testor') renderTestorTab();
 }
 function route() {
   if (S.tab === 'layar') return;
   const h = location.hash.slice(1);
-  const allowed = TABS.filter((t) => isAdmin() || !ADMIN_TABS.includes(t));
-  S.tab = allowed.includes(h) ? h : 'rekap';
+  const allowed = allowedTabs();
+  S.tab = allowed.includes(h) ? h : allowed[0];
   renderTab();
 }
 function showApp() {
   $('#v-login').hidden = true;
+  $('#v-pilih').hidden = true;
   $('#nav').hidden = false;
   $('#who-bar').hidden = false;
   document.body.classList.toggle('role-testor', !isAdmin());
-  $('#who').textContent = isAdmin() ? 'Admin' : 'Testor';
+  $('#who').textContent = S.me ? `${S.me.nama} · ${POS[S.me.pos].label}` : (isAdmin() ? 'Admin' : 'Testor');
+  const tabs = allowedTabs();
+  $$('#tabs a').forEach((a) => { a.hidden = !tabs.includes(a.dataset.tab); });
+  const posB = S.me && POS[S.me.pos].materi;
+  $('#seg-b').hidden = Boolean(posB);
+  if (posB) {
+    S.materi = posB;
+    $$('#seg-b button').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.m === posB)));
+  }
+  S.warnaAwal = S.me && S.me.warna ? S.me.warna : '';
   renderKegiatanSel();
   route();
 }
-async function login(pinValue, silent) {
-  const res = await Api.call('login', { pin: pinValue });
-  S.session = { pin: pinValue, role: res.role };
-  store.set(SESSION_KEY, JSON.stringify({ pin: pinValue }));
-  S.kegiatan = new Map(res.kegiatan.map((k) => [k.id, k]));
-  if (!silent) showBanner('');
+function masuk(res) {
+  showBanner('');
   showApp();
   if (res.role === 'testor') selectKegiatan(res.kegiatanId);
   else pickDefaultKegiatan();
 }
+async function login(pinValue, savedTestorId) {
+  const res = await Api.call('login', { pin: pinValue });
+  S.session = { pin: pinValue, role: res.role };
+  S.kegiatan = new Map(res.kegiatan.map((k) => [k.id, k]));
+  S.testors = res.testor || [];
+  S.loginRes = res;
+  S.me = S.testors.find((t) => t.id === savedTestorId) || null;
+  store.set(SESSION_KEY, JSON.stringify({ pin: pinValue, testorId: S.me ? S.me.id : '' }));
+  if (res.role === 'testor' && S.testors.length && !S.me) { showPilih(); return; }
+  masuk(res);
+}
 function showLogin(msg) {
   clearInterval(S.pollTimer);
   $$('[data-view]').forEach((v) => { v.hidden = true; });
-  $('#nav').hidden = true; $('#kbar').hidden = true; $('#filters').hidden = true; $('#who-bar').hidden = true;
+  $('#nav').hidden = true; $('#kbar').hidden = true; $('#filters').hidden = true; $('#who-bar').hidden = true; $('#v-pilih').hidden = true;
   $('#v-login').hidden = false;
   $('#login-msg').textContent = msg || '';
   $('#login-pin').value = '';
@@ -852,6 +991,8 @@ function showLogin(msg) {
 }
 function logout() {
   S.session = null;
+  S.me = null;
+  S.testors = [];
   store.set(SESSION_KEY, null);
   S.kid = null;
   S.peserta = new Map();
@@ -862,7 +1003,7 @@ async function onLoginSubmit(e) {
   const btn = $('#login-go');
   btn.disabled = true;
   $('#login-msg').textContent = 'Memeriksa PIN…';
-  try { await login($('#login-pin').value.trim()); }
+  try { await login($('#login-pin').value.trim(), ''); }
   catch (err) { $('#login-msg').textContent = err.message; }
   finally { btn.disabled = false; }
 }
@@ -891,6 +1032,15 @@ function bindUi() {
     renderTab();
   });
   $('#login-form').addEventListener('submit', onLoginSubmit);
+  $('#pilih-list').addEventListener('click', onPilih);
+  $('#pilih-q').addEventListener('input', drawPilih);
+  $('#pilih-batal').addEventListener('click', logout);
+  $('#pg-pos').innerHTML = Object.entries(POS).map(([k, v]) => `<option value="${k}">${esc(v.label)}</option>`).join('');
+  $('#pg-pos').addEventListener('change', drawTestor);
+  $('#pg-q').addEventListener('input', drawTestor);
+  $('#pg-list').addEventListener('click', onPegawaiClick);
+  $('#ts-list').addEventListener('change', onTugasChange);
+  $('#ts-list').addEventListener('click', onTugasClick);
   $('#logout').addEventListener('click', logout);
   $('#k-sel').addEventListener('change', (e) => selectKegiatan(e.target.value || null));
   $('#k-new-btn').addEventListener('click', openNewKegiatan);
@@ -946,7 +1096,7 @@ async function boot() {
   let saved = null;
   try { saved = JSON.parse(store.get(SESSION_KEY) || 'null'); } catch { saved = null; }
   if (!saved || !saved.pin) { showLogin(); return; }
-  try { await login(saved.pin, true); }
+  try { await login(saved.pin, saved.testorId || ''); }
   catch (e) { showLogin(e.code === 'auth' ? 'PIN sudah tidak berlaku. Masukkan PIN baru.' : e.message); }
 }
 boot();

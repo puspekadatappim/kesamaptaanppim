@@ -11,6 +11,12 @@ function seed(g) {
   const rows = [['Angkatan', 'NIT', 'Nama', 'Jenis Kelamin', 'Tingkat', 'Program Studi', 'Jenis', 'Status']];
   for (let i = 0; i < 120; i++) rows.push([i % 3 ? '12 (2025)' : '11 (2024)', 2510000 + i, ['Achmad Bintang Kurniawan', 'Kornelia Sukmaningtyas Dwi Putri', 'Muhammad Raffi Chasya El Fachrezi', 'Agghaffhi Al Shoddikh Kurniawan', 'Elsa Bunga'][i % 5] + ' ' + i, i % 5 ? 'Laki - laki' : 'Perempuan', i % 3 ? 2 : 3, prodi[i % 4], 'Mandiri', i % 17 ? 'Aktif' : 'Cuti']);
   g.ss.getSheetByName('Taruna').getRange(1, 1, rows.length, 8).setValues(rows);
+  g.ss.getSheetByName('Pegawai').getRange(1, 1, 4, 3).setValues([
+    ['NIP', 'Nama', 'Jabatan'],
+    ['198700000000000001', 'Budi Santoso', 'Pengasuh'],
+    ['198700000000000002', 'Sri Wahyuni', 'Pengasuh'],
+    ['198700000000000003', 'Agus Salim', 'Dosen'],
+  ]);
   return adminPin;
 }
 
@@ -60,19 +66,41 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
   const layarLink = (await pg.textContent('#k-layar')).trim();
   console.log('pin testor:', /^\d{6}$/.test(pinTestor), '| layar link:', layarLink.replace(/layar=.*/, 'layar=…'));
 
-  const t = await b.newContext({ viewport: { width: 390, height: 844 } });
-  await wire(t, g, errs, 2500);
-  const tp = await t.newPage();
-  await tp.goto(BASE);
-  await tp.fill('#login-pin', pinTestor); await tp.click('#login-go');
-  await tp.waitForSelector('#nav:not([hidden])');
-  console.log('testor tabs visible:', await tp.$$eval('#tabs a', (as) => as.filter((a) => a.offsetParent).map((a) => a.dataset.tab).join(',')));
-  await tp.evaluate(() => { location.hash = 'garjas-a'; });
+  // Admin menugaskan testor: Budi di Garjas A kelompok Merah, Sri di Push Up.
+  await pg.evaluate(() => { location.hash = 'testor'; });
+  await pg.waitForSelector('#pg-list button[data-pg]');
+  console.log('pegawai:', await pg.textContent('#pg-info'));
+  await pg.selectOption('#pg-pos', 'A');
+  await pg.click('#pg-list tr:has-text("Budi Santoso") button[data-pg]');
+  await pg.waitForSelector('.ts-row:has-text("Budi Santoso")');
+  await pg.selectOption('.ts-row:has-text("Budi Santoso") select[data-warna]', 'Merah');
+  await pg.selectOption('#pg-pos', 'B1');
+  await pg.click('#pg-list tr:has-text("Sri Wahyuni") button[data-pg]');
+  await pg.waitForSelector('.ts-row:has-text("Sri Wahyuni")');
+  await pg.waitForTimeout(300);
+  console.log('penugasan:', await pg.$$eval('.ts-pos', (ps) => ps.map((p) => p.querySelector('h4').firstChild.textContent.trim() + ': ' + [...p.querySelectorAll('.ts-row')].map((r) => r.querySelector('.name').textContent + (r.querySelector('select').value ? ' (' + r.querySelector('select').value + ')' : '')).join(', ')).join(' | ')));
+  await pg.screenshot({ path: process.argv[2] + '/e2e-admin-testor.png', fullPage: true });
+
+  const muat = (page, sel) => page.$$eval(sel, (cs) => ({ n: cs.length, bawah: Math.round(cs[cs.length - 1].getBoundingClientRect().bottom) }));
+  const tabTampak = (page) => page.$$eval('#tabs a', (as) => as.filter((a) => a.offsetParent).map((a) => a.dataset.tab).join(','));
+  async function masukTestor(nama, slowMs) {
+    const ctx = await b.newContext({ viewport: { width: 390, height: 844 } });
+    await wire(ctx, g, errs, slowMs);
+    const page = await ctx.newPage();
+    await page.goto(BASE);
+    await page.fill('#login-pin', pinTestor); await page.click('#login-go');
+    await page.waitForSelector('#v-pilih:not([hidden])');
+    await page.click(`#pilih-list button:has-text("${nama}")`);
+    await page.waitForSelector('#nav:not([hidden])');
+    return page;
+  }
+
+  const tp = await masukTestor('Budi Santoso', 0);
+  console.log('Budi: tab', await tabTampak(tp), '| header', await tp.textContent('#who'), '| warna awal', await tp.inputValue('#f-warna'));
   await tp.waitForSelector('#cards-a .card');
-  await tp.selectOption('#f-gel', '1'); await tp.selectOption('#f-warna', 'Merah');
-  const muat = async (sel) => tp.$$eval(sel, (cs) => ({ n: cs.length, bawah: Math.round(cs[cs.length - 1].getBoundingClientRect().bottom) }));
-  console.log('HP garjas A gel 1 merah:', JSON.stringify(await muat('#cards-a .card')), 'tinggi layar 844');
-  const duaKata = async (sel) => tp.$$eval(sel, (els) => {
+  await tp.selectOption('#f-gel', '1');
+  console.log('HP garjas A gel 1 merah:', JSON.stringify(await muat(tp, '#cards-a .card')), 'tinggi layar 844');
+  const duaKata = async (page, sel) => page.$$eval(sel, (els) => {
     const ctx = document.createElement('canvas').getContext('2d');
     return els.filter((el) => {
       const cs = getComputedStyle(el);
@@ -81,30 +109,51 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
       return el.textContent.trim().split(/\s+/).slice(0, 2).some((w) => ctx.measureText(w).width > lebar);
     }).map((el) => el.textContent);
   });
-  console.log('nama yang 2 kata pertamanya terpotong (A):', JSON.stringify(await duaKata('#cards-a .nm b')));
+  console.log('nama yang 2 kata pertamanya terpotong (A):', JSON.stringify(await duaKata(tp, '#cards-a .nm b')));
   await tp.screenshot({ path: process.argv[2] + '/e2e-hp-a.png' });
   const c0 = tp.locator('#cards-a .card').first();
   for (let i = 0; i < 5; i++) await c0.locator('[data-step="1"]').click();
   await c0.locator('[data-f=lariLebih]').fill('32');
-  await tp.evaluate(() => { location.hash = 'garjas-b'; });
-  await tp.waitForSelector('#cards-b .card');
-  console.log('HP garjas B push up:', JSON.stringify(await muat('#cards-b .card')));
-  await tp.screenshot({ path: process.argv[2] + '/e2e-hp-b.png' });
-  await tp.click('#seg-b [data-m=all]');
-  console.log('HP garjas B semua:', JSON.stringify(await muat('#cards-b .card')));
-  console.log('nama yang 2 kata pertamanya terpotong (B semua):', JSON.stringify(await duaKata('#cards-b .nm b')));
-  const b1 = tp.locator('#cards-b .card').nth(1);
-  await b1.locator('[data-f=pushUp]').fill('27');
-  await b1.locator('[data-f=sitUp]').click();
-  await tp.waitForTimeout(1800);
-  console.log('selama simpan lambat: nilai tetap', await b1.locator('[data-f=pushUp]').inputValue(), '| status', await b1.locator('[data-sv]').textContent());
-  await tp.waitForFunction(() => document.querySelectorAll('#cards-b .card')[1].querySelector('[data-sv]').textContent === '✓', null, { timeout: 10000 });
-  await tp.waitForTimeout(2000);
-  console.log('setelah tersimpan: nilai', await b1.locator('[data-f=pushUp]').inputValue(), '| status', await b1.locator('[data-sv]').textContent(), '| kolom nilai ada?', await tp.locator('#cards-b .v').count());
-  const b0 = tp.locator('#cards-b .card').first();
-  await b0.locator('[data-f=pushUp]').fill('38'); await b0.locator('[data-f=sitUp]').fill('36'); await b0.locator('[data-f=shuttle]').fill('18,4');
   await tp.waitForFunction(() => document.querySelector('#sync').textContent === 'Tersimpan', null, { timeout: 8000 });
-  console.log('testor mobile scrollWidth:', await tp.evaluate(() => document.documentElement.scrollWidth));
+  await tp.evaluate(() => { location.hash = 'garjas-b'; });
+  await tp.waitForTimeout(200);
+  console.log('Budi mencoba buka Garjas B, tab aktif:', await tp.evaluate(() => document.body.dataset.tab));
+
+  const sp = await masukTestor('Sri Wahyuni', 2500);
+  await sp.waitForSelector('#cards-b .card');
+  console.log('Sri: tab', await tabTampak(sp), '| tombol pos B tampak?', await sp.isVisible('#seg-b'), '| kolom input', await sp.$$eval('#cards-b .card:first-of-type input', (i) => i.map((x) => x.dataset.f).join(',')));
+  await sp.selectOption('#f-gel', '1'); await sp.selectOption('#f-warna', 'Merah');
+  console.log('HP push up gel 1 merah:', JSON.stringify(await muat(sp, '#cards-b .card')));
+  await sp.screenshot({ path: process.argv[2] + '/e2e-hp-b.png' });
+  const s1 = sp.locator('#cards-b .card').nth(1);
+  await s1.locator('[data-f=pushUp]').fill('27');
+  await sp.locator('#cards-b .card').nth(2).locator('[data-f=pushUp]').click();
+  await sp.waitForTimeout(1800);
+  console.log('selama simpan lambat: nilai tetap', await s1.locator('[data-f=pushUp]').inputValue(), '| status', await s1.locator('[data-sv]').textContent());
+  await sp.waitForFunction(() => document.querySelectorAll('#cards-b .card')[1].querySelector('[data-sv]').textContent === '✓', null, { timeout: 10000 });
+  await sp.waitForTimeout(2000);
+  console.log('setelah tersimpan: nilai', await s1.locator('[data-f=pushUp]').inputValue(), '| status', await s1.locator('[data-sv]').textContent());
+  await sp.locator('#cards-b .card').first().locator('[data-f=pushUp]').fill('38');
+  await sp.waitForFunction(() => document.querySelector('#sync').textContent === 'Tersimpan', null, { timeout: 10000 });
+  const tolak = await sp.evaluate(async (pinT) => {
+    const kid = localStorage.getItem('kesamaptaan-kid');
+    const sesi = JSON.parse(localStorage.getItem('kesamaptaan-session'));
+    const r = await fetch('https://api.test/exec', { method: 'POST', body: JSON.stringify({ action: 'peserta.list', pin: pinT, kegiatanId: kid }) }).then((x) => x.json());
+    const id = r.data.peserta[0].id;
+    return (await fetch('https://api.test/exec', { method: 'POST', body: JSON.stringify({ action: 'peserta.update', pin: pinT, kegiatanId: kid, id, testorId: sesi.testorId, patch: { sitUp: 40 } }) }).then((x) => x.json())).code;
+  }, pinTestor);
+  console.log('Sri mencoba isi sit up lewat API:', tolak);
+  const log = g.ss.getSheetByName('Log');
+  console.log('log terakhir:', log.getRange(2, 1, log.getLastRow() - 1, 8).getValues().slice(-2).map((r) => `${r[3]} ${r[4]} ${r[7]}`).join(' | '));
+  console.log('testor mobile scrollWidth:', await sp.evaluate(() => document.documentElement.scrollWidth));
+
+  // Admin melengkapi sit up dan shuttle peserta pertama lewat mode Semua.
+  await pg.evaluate(() => { location.hash = 'garjas-b'; });
+  await pg.click('#seg-b [data-m=all]');
+  await pg.selectOption('#f-gel', '1'); await pg.selectOption('#f-warna', 'Merah');
+  const a0 = pg.locator('#cards-b .card').first();
+  await a0.locator('[data-f=sitUp]').fill('36'); await a0.locator('[data-f=shuttle]').fill('18,4');
+  await pg.waitForFunction(() => document.querySelector('#sync').textContent === 'Tersimpan', null, { timeout: 8000 });
 
   const tv = await b.newContext({ viewport: { width: 1920, height: 1080 } });
   await wire(tv, g, errs);
