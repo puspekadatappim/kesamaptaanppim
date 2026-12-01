@@ -678,8 +678,8 @@ function renderCalc() {
 /* ---------- layar TV (tanpa login) ---------- */
 // Kuadran layar TV: urutan kiri atas, kanan atas, kiri bawah, kanan bawah.
 const LAYAR_PRODI = [
-  { kode: 'TMP', bg: '#1d5fd1', fg: '#ffffff' },
   { kode: 'TBJP', bg: '#d7141a', fg: '#ffffff' },
+  { kode: 'TMP', bg: '#1d5fd1', fg: '#ffffff' },
   { kode: 'TEP', bg: '#ffd200', fg: '#15181c' },
   { kode: 'MTP', bg: '#1d7f46', fg: '#ffffff' },
 ];
