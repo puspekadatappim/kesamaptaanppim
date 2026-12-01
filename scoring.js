@@ -152,6 +152,7 @@
   const WARNA_DADA = ['Merah', 'Kuning', 'Abu-abu', 'Hijau Tua', 'Hijau Muda'];
   const NOMOR_PER_WARNA = 10;
   const PER_GELOMBANG = WARNA_DADA.length * NOMOR_PER_WARNA;
+  const MAKS_TAMBAHAN = 2; // kelompok boleh berisi sampai 12 orang bila ada rompi warna lain yang kurang
 
   // Stok rompi tiap warna bernomor 1..maxNo, dipakai per blok 10 nomor (1-10, 11-20, ...).
   // Satu gelombang = 5 warna, masing-masing satu blok, dengan blok berbeda (nomor tidak berulang dalam gelombang).
@@ -212,6 +213,74 @@
     return new Set([...byKey.values()].filter((ids) => ids.length > 1).flat());
   }
 
+  /**
+   * Bagi gelombang, warna, dan nomor dada dari inventaris rompi yang tersedia.
+   * stok: { warna: [nomor tersedia] } (rompi rusak/hilang tidak dimasukkan).
+   * Pola dasar sama dengan aturDada (blok 10 nomor, warna bergiliran antar gelombang) di atas blok yang
+   * hampir lengkap untuk semua warna. Kekurangan karena rompi rusak diisi rompi cadangan yang nomornya
+   * belum dipakai di gelombang itu: warna yang sama dulu, bila tidak ada warna lain (kelompok jadi 11).
+   */
+  function aturDadaStok(ids, stok) {
+    const tersedia = Object.fromEntries(WARNA_DADA.map((w) => [w,
+      [...new Set((stok[w] || []).map(Number).filter((n) => Number.isInteger(n) && n > 0))].sort((a, b) => a - b)]));
+    const total = WARNA_DADA.reduce((s, w) => s + tersedia[w].length, 0);
+    if (ids.length > total) {
+      throw new RangeError(`Inventaris rompi hanya ${total} (${WARNA_DADA.map((w) => `${w} ${tersedia[w].length}`).join(', ')}); ada ${ids.length} peserta.`);
+    }
+    const blokDari = (n) => Math.floor((n - 1) / NOMOR_PER_WARNA);
+    // Jumlah blok pola dasar mengikuti stok median per warna; nomor di luarnya menjadi cadangan.
+    const jumlah = WARNA_DADA.map((w) => tersedia[w].length).sort((a, b) => a - b);
+    const blokLengkap = Math.floor(jumlah[Math.floor(jumlah.length / 2)] / NOMOR_PER_WARNA);
+    const gelPerlu = Math.ceil(ids.length / PER_GELOMBANG);
+    const kelompok = blokLengkap >= WARNA_DADA.length ? kelompokBlok(blokLengkap, gelPerlu) : [];
+    const rencana = (g, c) => blokUntuk(kelompok, g, c);
+    const dipakai = Object.fromEntries(WARNA_DADA.map((w) => [w, new Set()]));
+    const hasil = [];
+    for (let g = 0; g < gelPerlu; g += 1) {
+      const slot = ids.slice(g * PER_GELOMBANG, (g + 1) * PER_GELOMBANG);
+      const target = WARNA_DADA.map((_, c) => Math.max(0, Math.min(NOMOR_PER_WARNA, slot.length - c * NOMOR_PER_WARNA)));
+      const nomorGel = new Set();
+      const ambil = (w, n, list) => { dipakai[w].add(n); nomorGel.add(n); list.push(n); };
+      const pilihan = WARNA_DADA.map((w, c) => {
+        const list = [];
+        const b = rencana(g, c);
+        if (b !== null && target[c]) tersedia[w].filter((n) => blokDari(n) === b && !dipakai[w].has(n) && !nomorGel.has(n)).slice(0, target[c]).forEach((n) => ambil(w, n, list));
+        return list;
+      });
+      const nantiDipakai = (c, n) => { for (let h = g + 1; h < gelPerlu; h += 1) if (rencana(h, c) === blokDari(n)) return true; return false; };
+      const cadangan = (c) => tersedia[WARNA_DADA[c]].filter((n) => !dipakai[WARNA_DADA[c]].has(n) && !nomorGel.has(n))
+        .sort((x, y) => Number(nantiDipakai(c, x)) - Number(nantiDipakai(c, y)) || x - y);
+      // Kekurangan diisi warna yang sama dulu, lalu warna lain yang masih punya cadangan.
+      let kurang = 0;
+      WARNA_DADA.forEach((w, c) => {
+        while (pilihan[c].length < target[c]) {
+          const n = cadangan(c)[0];
+          if (n === undefined) { kurang += target[c] - pilihan[c].length; break; }
+          ambil(w, n, pilihan[c]);
+        }
+      });
+      while (kurang > 0) {
+        // Kelompok yang berisi dan paling sedikit anggotanya menerima peserta tambahan.
+        const c = WARNA_DADA.map((_, i) => i).filter((i) => cadangan(i).length && pilihan[i].length < NOMOR_PER_WARNA + MAKS_TAMBAHAN)
+          .sort((x, y) => Number(target[y] > 0) - Number(target[x] > 0) || pilihan[x].length - pilihan[y].length)[0];
+        if (c === undefined) {
+          const pendek = WARNA_DADA.filter((_, i) => pilihan[i].length < target[i]);
+          throw new RangeError(`Rompi tidak cukup untuk gelombang ${g + 1}: kurang ${kurang} (${pendek.join(', ')}). Tambahkan rompi cadangan di inventaris.`);
+        }
+        ambil(WARNA_DADA[c], cadangan(c)[0], pilihan[c]);
+        kurang -= 1;
+      }
+      let k = 0;
+      WARNA_DADA.forEach((w, c) => {
+        pilihan[c].sort((x, y) => x - y).forEach((n) => {
+          hasil.push({ id: slot[k], gelombang: String(g + 1), warna: w, noDada: String(n) });
+          k += 1;
+        });
+      });
+    }
+    return hasil;
+  }
+
   /** Id peserta yang nomor dadanya dipakai lebih dari sekali dalam gelombang yang sama
    *  (testor memanggil peserta dengan nomor, jadi nomor tidak boleh berulang dalam satu gelombang). */
   function nomorGandaGelombang(list) {
@@ -244,7 +313,7 @@
   const api = Object.freeze({
     LARI_PUTARAN_M, BATAS_LULUS_NKA, BATAS_MATERI, HURUF, PUSH, SIT, LARI_TARUNA, LARI_TARUNI, WARNA_DADA, PER_GELOMBANG, PRODI_URUT,
     jarakLari, nilaiLari, nilaiPushUp, nilaiSitUp, nilaiShuttle, batasShuttle, konversi, hitung, tabelNorma, round2,
-    aturDada, duplikatDada, nomorGandaGelombang, kapasitasRompi, kodeProdi, bandingProdi,
+    aturDada, aturDadaStok, duplikatDada, nomorGandaGelombang, kapasitasRompi, kodeProdi, bandingProdi,
   });
 
   if (typeof module === 'object' && module.exports) module.exports = api;

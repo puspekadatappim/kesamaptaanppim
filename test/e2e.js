@@ -59,13 +59,26 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
   await pg.check('#t-all'); await pg.click('#t-add');
   await pg.waitForFunction(() => /ditambahkan/.test(document.querySelector('#t-msg').textContent));
   console.log('add:', await pg.textContent('#t-msg'));
+  // Inventaris rompi: isi standar 1-60, Merah 7 rusak, Merah 71 cadangan.
+  await pg.waitForSelector('#rompi-isi');
+  console.log('inventaris awal:', (await pg.textContent('#rompi-ringkas')).trim().slice(0, 40));
+  await pg.fill('#rompi-max', '60'); await pg.click('#rompi-isi');
+  await pg.waitForFunction(() => /dilengkapi/.test(document.querySelector('#rompi-msg').textContent));
+  await pg.click('#rompi-detail summary');
+  await pg.selectOption('#rompi-warna', 'Merah');
+  await pg.click('#rompi-grid button[data-no="7"]');
+  await pg.waitForFunction(() => /Rusak/.test(document.querySelector('#rompi-msg').textContent));
+  await pg.fill('#rompi-no', '71'); await pg.click('#rompi-tambah button');
+  await pg.waitForFunction(() => /cadangan/.test(document.querySelector('#rompi-msg').textContent));
+  console.log('inventaris:', await pg.textContent('#rompi-info'), '|', await pg.$$eval('#rompi-ringkas tbody tr', (tr) => tr.map((r) => [...r.cells].map((c) => c.textContent.trim()).join(' ')).join(' / ')));
+  await pg.screenshot({ path: process.argv[2] + '/e2e-rompi.png', fullPage: true });
   await pg.click('#d-go'); await pg.click('#d-go');
   await pg.waitForFunction(() => /Selesai/.test(document.querySelector('#d-msg').textContent));
   console.log('dada:', await pg.textContent('#d-msg'), '| dup rows:', await pg.locator('#p-list tr.dup').count());
   console.log('urutan daftar peserta:', [...new Set(await pg.$$eval('#p-list tbody tr td:nth-child(7)', (td) => td.map((x) => x.textContent)))].join(' > '));
   // Kelompok Merah gelombang 1: 10 orang, lalu tambah orang ke-11 bernomor 71.
   await pg.fill('#klp-gel', '1'); await pg.selectOption('#klp-warna', 'Merah');
-  console.log('kelompok awal:', await pg.textContent('#klp-list p'));
+  console.log('kelompok awal:', await pg.textContent('#klp-list p'), '| nomor:', await pg.$$eval('#klp-list tbody tr .bib', (b) => b.map((x) => x.textContent).join(',')));
   const calon = await pg.$$eval('#klp-opsi option', (o) => o.filter((x) => /Gel\. 2/.test(x.textContent)).map((x) => x.value));
   await pg.fill('#klp-nama', calon[0]); await pg.fill('#klp-no', '5'); await pg.click('#klp-go');
   console.log('nomor 5 (bentrok):', await pg.textContent('#klp-msg'));

@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="app-version" content="202612011459">
+<meta name="app-version" content="202612011505">
 <title>Tes Kesamaptaan PPI Madiun</title>
 <link rel="icon" href="assets/logo.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=202612011459">
+<link rel="stylesheet" href="styles.css?v=202612011505">
 </head>
 <body>
 <header class="top gut">
@@ -145,7 +145,24 @@
       <div class="panel">
         <h3>2 · Atur gelombang dan nomor dada</h3>
         <p class="note">Per gelombang 50 peserta: 5 warna × 10 nomor, nomor tidak berulang dalam satu gelombang. Gelombang berikutnya memakai nomor yang sama dengan warna ditukar, sehingga satu rompi (warna + nomor) hanya dipakai satu peserta sampai tes selesai. Nomor dada juga bisa diisi manual di daftar peserta.</p>
-        <label style="max-width:300px">Stok rompi tiap warna: nomor 1 sampai<input id="d-max" inputmode="numeric" value="50"></label>
+        <div class="rompi" id="rompi-panel">
+          <h4>Inventaris rompi <span class="note" id="rompi-info"></span></h4>
+          <div class="scroll" id="rompi-ringkas"></div>
+          <div class="row" style="margin-top:8px">
+            <label style="flex:0 1 auto">Isi standar tiap warna nomor 1 sampai<input id="rompi-max" inputmode="numeric" value="60" style="width:90px"></label>
+            <button type="button" id="rompi-isi">Isi / lengkapi inventaris</button>
+          </div>
+          <details id="rompi-detail"><summary>Atur rompi per nomor (rusak, hilang, cadangan)</summary>
+            <div class="row" style="margin-top:0">
+              <label>Warna<select id="rompi-warna"></select></label>
+              <form id="rompi-tambah" class="row" style="margin:0" autocomplete="off"><label>Tambah nomor cadangan<input id="rompi-no" inputmode="numeric" style="width:100px"></label><button type="submit">Tambah</button></form>
+            </div>
+            <p class="note" style="margin:8px 0">Klik nomor untuk mengganti status: Tersedia → Rusak → Hilang. Nomor bergaris tepi tebal sedang dipakai peserta kegiatan ini.</p>
+            <div class="rompi-grid" id="rompi-grid"></div>
+          </details>
+          <p class="note" id="rompi-msg" style="margin:6px 0 0"></p>
+        </div>
+        <label style="max-width:300px" id="d-max-wrap">Tanpa inventaris: stok tiap warna nomor 1 sampai<input id="d-max" inputmode="numeric" value="50"></label>
         <div class="vests" id="vests"></div>
         <label>Urutan peserta<select id="d-urut">
           <option value="prodi">Prodi, lalu nama</option>
@@ -297,9 +314,9 @@
 
 <footer class="app-foot gut"><div class="wrap"><img src="assets/logo.png" alt="Logo PPI Madiun"><span>© 2026 Pusat Pembangunan Karakter PPI Madiun</span></div></footer>
 
-<script src="config.js?v=202612011459"></script>
-<script src="api.js?v=202612011459"></script>
-<script src="scoring.js?v=202612011459"></script>
-<script src="app.js?v=202612011459"></script>
+<script src="config.js?v=202612011505"></script>
+<script src="api.js?v=202612011505"></script>
+<script src="scoring.js?v=202612011505"></script>
+<script src="app.js?v=202612011505"></script>
 </body>
 </html>

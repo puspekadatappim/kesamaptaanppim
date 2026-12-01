@@ -219,3 +219,43 @@ test('kelompok boleh 11 orang dengan nomor tidak urut tanpa dianggap ganda', () 
   assert.equal(G.nomorGandaGelombang(kelompok).size, 0);
   assert.equal(G.duplikatDada(kelompok).size, 0);
 });
+
+const stokPenuh = (maxNo) => Object.fromEntries(G.WARNA_DADA.map((w) => [w, Array.from({ length: maxNo }, (_, i) => i + 1)]));
+function cekStok(a, stok) {
+  cekRompi(a, Infinity);
+  a.forEach((x) => assert.ok(stok[x.warna].includes(Number(x.noDada)), `rompi ${x.warna} ${x.noDada} ada di stok`));
+}
+
+test('inventaris penuh 1-50 menghasilkan pembagian yang sama dengan pola standar', () => {
+  const ids = idsN(250);
+  assert.deepEqual(G.aturDadaStok(ids, stokPenuh(50)), G.aturDada(ids, 50));
+});
+
+test('rompi rusak diganti cadangan: Merah gelombang 1 = 1-6, 8-10, 71', () => {
+  const stok = stokPenuh(50);
+  stok.Merah = [...stok.Merah.filter((n) => n !== 7), 71];
+  const a = G.aturDadaStok(idsN(100), stok);
+  const merah1 = a.filter((x) => x.gelombang === '1' && x.warna === 'Merah').map((x) => Number(x.noDada));
+  assert.deepEqual(merah1, [1, 2, 3, 4, 5, 6, 8, 9, 10, 71]);
+  cekStok(a, stok);
+});
+
+test('inventaris tidak rata (ada warna punya nomor lebih banyak) tetap tanpa bentrok', () => {
+  const stok = stokPenuh(60);
+  stok['Hijau Muda'] = stok['Hijau Muda'].filter((n) => ![3, 15, 44].includes(n));
+  stok.Kuning = [...stok.Kuning, 61, 62, 63];
+  const a = G.aturDadaStok(idsN(290), stok);
+  assert.equal(a.length, 290);
+  cekStok(a, stok);
+  const ukuran = new Map();
+  a.forEach((x) => ukuran.set(x.gelombang + x.warna, (ukuran.get(x.gelombang + x.warna) || 0) + 1));
+  assert.ok([...ukuran.values()].every((n) => n >= 8 && n <= 12), 'ukuran kelompok tetap sekitar 10');
+  assert.ok([...new Set(a.map((x) => x.gelombang))].every((g) => a.filter((x) => x.gelombang === g).length <= 50), 'satu gelombang tetap paling banyak 50 orang');
+});
+
+test('stok kurang disebutkan warna dan jumlahnya', () => {
+  const stok = stokPenuh(50);
+  stok.Abu = undefined;
+  stok['Abu-abu'] = Array.from({ length: 35 }, (_, i) => i + 1);
+  assert.throws(() => G.aturDadaStok(idsN(200), stok), /Abu-abu/);
+});

@@ -312,3 +312,16 @@ body.role-testor .admin-only{display:none!important}
 .app-foot img{height:26px;width:auto}
 body.kiosk .app-foot{display:none}
 .siapa{display:block;white-space:normal;line-height:1.3;margin-top:2px}
+
+/* Inventaris rompi */
+.rompi{border:1px solid var(--line);border-radius:10px;padding:12px;margin:8px 0 12px;background:var(--bg)}
+.rompi h4{margin:0 0 8px;font:700 19px "Barlow Condensed",sans-serif}
+.rompi td .bib{min-width:26px;height:22px;font-size:12px}
+.rompi details{margin-top:10px}
+.rompi-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(42px,1fr));gap:4px}
+.rp{min-height:34px;padding:0;font:700 15px "Barlow Condensed",sans-serif;border-radius:6px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink)}
+.rp.tersedia{background:color-mix(in srgb,var(--ok) 14%,var(--bg))}
+.rp.rusak{background:var(--lowbg);color:var(--red);text-decoration:line-through}
+.rp.hilang{background:var(--line);color:var(--muted);text-decoration:line-through}
+.rp.pakai{border:2.5px solid var(--ink)}
+.bib.vest{width:auto;font-size:15px}

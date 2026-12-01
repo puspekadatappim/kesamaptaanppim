@@ -46,6 +46,10 @@ Data pribadi taruna **tidak** disimpan di repo ini; semuanya ada di Google Sheet
 
 ## Alur di hari tes
 1. Admin membuat kegiatan, memilih peserta (per tingkat/prodi), membagi nomor dada.
+   **Inventaris rompi** (sheet `Rompi`: Warna, Nomor, Status Tersedia/Rusak/Hilang, Catatan) bisa diisi standar dari aplikasi,
+   lalu rompi rusak/hilang ditandai dan nomor cadangan ditambahkan. *Bagi nomor dada* hanya memakai rompi Tersedia:
+   pola blok 10 nomor per warna tetap dipakai, kekurangan diisi rompi cadangan (kelompok bisa 11–12 orang),
+   dan nomor tidak berulang dalam satu gelombang.
 2. Di tab **Testor**, admin menugaskan pegawai ke tiap pos, langsung ke kelompok (warna) untuk Garjas A, Push Up, dan Sit Up.
    Testor langsung terbuka di kelompok dan gelombang yang belum selesai, tetapi tetap bisa pindah kelompok bila ada testor berhalangan.
    Panel **Susun kelompok** (tab Peserta) menambah anggota kelompok dengan nomor dada bebas, misalnya Merah 1–10 dan 71.

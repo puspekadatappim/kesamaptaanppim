@@ -16,7 +16,7 @@
  *   Kode layar     per kegiatan, untuk layar TV (hanya baca, tanpa login)
  */
 
-const SHEET = { kegiatan: 'Kegiatan', peserta: 'Peserta', taruna: 'Taruna', pegawai: 'Pegawai', testor: 'Testor', log: 'Log', ttdPeserta: 'TtdPeserta' };
+const SHEET = { kegiatan: 'Kegiatan', peserta: 'Peserta', taruna: 'Taruna', pegawai: 'Pegawai', testor: 'Testor', log: 'Log', ttdPeserta: 'TtdPeserta', rompi: 'Rompi' };
 // 'selesai': waktu admin menyatakan kegiatan selesai (input testor dikunci, lembar dibuat). Kolom baru selalu di akhir.
 const KEG_COLS = ['id', 'periode', 'tanggal', 'kota', 'koordinator', 'nip', 'maxNo', 'pinTestor', 'kodeLayar', 'createdAt', 'updatedAt', 'selesai'];
 const PES_COLS = ['id', 'kegiatanId', 'nit', 'nama', 'jk', 'prodi', 'angkatan', 'tingkat', 'gelombang', 'warna', 'noDada', 'noFormulir',
@@ -25,11 +25,15 @@ const PES_COLS = ['id', 'kegiatanId', 'nit', 'nama', 'jk', 'prodi', 'angkatan', 
   'olehA', 'olehB1', 'olehB2', 'olehB3', 'adaTtdPeserta'];
 // TTD peserta disimpan di sheet terpisah agar data yang dibaca tiap polling tetap kecil.
 const TTP_COLS = ['pesertaId', 'kegiatanId', 'ttd', 'oleh', 'waktu'];
+// Inventaris rompi nomor dada: satu baris per rompi.
+const RMP_COLS = ['warna', 'nomor', 'status', 'catatan'];
+const WARNA_ROMPI = ['Merah', 'Kuning', 'Abu-abu', 'Hijau Tua', 'Hijau Muda'];
+const STATUS_ROMPI = ['Tersedia', 'Rusak', 'Hilang'];
 const NAMA_TESTOR_HARI = 90; // nama testor dari kegiatan yang dibuat dalam 90 hari terakhir
 const NUM_FIELDS = {
   lariPutaran: [0, 12, true], lariLebih: [0, 599, true], pushUp: [0, 150, true], sitUp: [0, 150, true],
   shuttle: [5, 60, false], usia: [0, 99, true], tingkat: [0, 9, true], maxNo: [10, 990, true],
-  createdAt: [0, 1e14, true], updatedAt: [0, 1e14, true], selesai: [0, 1e14, true],
+  createdAt: [0, 1e14, true], updatedAt: [0, 1e14, true], selesai: [0, 1e14, true], nomor: [1, 999, true],
 };
 const KEG_EDITABLE = ['periode', 'tanggal', 'kota', 'koordinator', 'nip', 'maxNo'];
 const PES_EDITABLE_ADMIN = ['nit', 'nama', 'jk', 'prodi', 'angkatan', 'tingkat', 'gelombang', 'warna', 'noDada', 'noFormulir',
@@ -56,6 +60,7 @@ function setup() {
   ensureSheet_(ss, SHEET.testor, TES_COLS);
   ensureSheet_(ss, SHEET.log, LOG_COLS);
   ensureSheet_(ss, SHEET.ttdPeserta, TTP_COLS);
+  ensureSheet_(ss, SHEET.rompi, RMP_COLS);
   if (!ss.getSheetByName(SHEET.taruna)) ss.insertSheet(SHEET.taruna);
   if (!ss.getSheetByName(SHEET.pegawai)) ss.insertSheet(SHEET.pegawai);
   const props = PropertiesService.getScriptProperties();
@@ -154,6 +159,9 @@ const ROUTES = {
   'testor.masuk': (req) => withLock_(() => masukTestor_(req)),
   'peserta.ttdSimpan': (req) => { const who = needAccess_(req, req.kegiatanId); if (who.role !== 'admin') cekTerbuka_(req.kegiatanId); return withLock_(() => simpanTtdPeserta_(req, who)); },
   'kegiatan.selesai': (req) => { needAdmin_(req); return withLock_(() => setSelesai_(req.kegiatanId, Boolean(req.selesai))); },
+  'rompi.list': (req) => { needAdmin_(req); return listRompi_(); },
+  'rompi.simpan': (req) => { needAdmin_(req); return withLock_(() => simpanRompi_(req.rows || [])); },
+  'rompi.isi': (req) => { needAdmin_(req); return withLock_(() => isiRompi_(req.maxNo)); },
   'peserta.ttdAmbil': (req) => { needAdmin_(req); return ambilTtdPeserta_(req.kegiatanId); },
   'peserta.delete': (req) => { needAdmin_(req); return withLock_(() => deletePeserta_(req.kegiatanId, req.ids || [])); },
 };
@@ -695,4 +703,61 @@ function setSelesai_(kegiatanId, selesai) {
   rewrite_(SHEET.kegiatan, KEG_COLS, all);
   bumpVersion_(kegiatanId);
   return all[i];
+}
+
+/* ---------------- inventaris rompi ---------------- */
+
+function normWarnaRompi_(v) {
+  const t = String(v || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  return WARNA_ROMPI.find((w) => w.toLowerCase() === t) || '';
+}
+
+function normStatusRompi_(v) {
+  const t = String(v || '').trim().toLowerCase();
+  if (!t) return 'Tersedia';
+  return STATUS_ROMPI.find((x) => x.toLowerCase() === t) || '';
+}
+
+/** Baris inventaris yang valid, warna dan status dirapikan; baris yang tidak dikenali dilewati. */
+function listRompi_() {
+  sheetOrCreate_(SHEET.rompi, RMP_COLS);
+  return readRows_(SHEET.rompi, RMP_COLS)
+    .map((r) => ({ warna: normWarnaRompi_(r.warna), nomor: Number(r.nomor), status: normStatusRompi_(r.status), catatan: r.catatan || '' }))
+    .filter((r) => r.warna && Number.isInteger(r.nomor) && r.nomor > 0 && r.status);
+}
+
+function cleanRompi_(r) {
+  const warna = normWarnaRompi_(r.warna);
+  if (!warna) throw fail_('invalid', 'Warna rompi tidak dikenal: ' + r.warna + ' (pilih ' + WARNA_ROMPI.join(', ') + ').');
+  const nomor = clean_('nomor', r.nomor);
+  if (!nomor) throw fail_('invalid', 'Nomor rompi wajib diisi.');
+  const status = normStatusRompi_(r.status);
+  if (!status) throw fail_('invalid', 'Status rompi tidak dikenal: ' + r.status + ' (pilih ' + STATUS_ROMPI.join(', ') + ').');
+  return { warna, nomor, status, catatan: clean_('catatan', r.catatan) };
+}
+
+/** Tambah atau ubah rompi (kunci: warna + nomor). */
+function simpanRompi_(rows) {
+  const baru = rows.map(cleanRompi_);
+  const all = listRompi_();
+  baru.forEach((r) => {
+    const i = all.findIndex((x) => x.warna === r.warna && x.nomor === r.nomor);
+    if (i >= 0) all[i] = r;
+    else all.push(r);
+  });
+  all.sort((a, b) => WARNA_ROMPI.indexOf(a.warna) - WARNA_ROMPI.indexOf(b.warna) || a.nomor - b.nomor);
+  rewrite_(SHEET.rompi, RMP_COLS, all);
+  return all;
+}
+
+/** Lengkapi inventaris standar: 5 warna x nomor 1..maxNo; rompi yang sudah tercatat tidak diubah. */
+function isiRompi_(maxNo) {
+  const n = clean_('nomor', maxNo);
+  if (!n) throw fail_('invalid', 'Isi nomor rompi terbesar.');
+  const ada = new Set(listRompi_().map((r) => r.warna + '#' + r.nomor));
+  const tambah = [];
+  WARNA_ROMPI.forEach((warna) => {
+    for (let nomor = 1; nomor <= n; nomor += 1) if (!ada.has(warna + '#' + nomor)) tambah.push({ warna, nomor, status: 'Tersedia', catatan: '' });
+  });
+  return simpanRompi_(tambah);
 }

@@ -25,7 +25,7 @@ const UPDATE_CHECK_MS = 60000;
 const KID_KEY = 'kesamaptaan-kid';
 
 const S = {
-  session: null, kegiatan: new Map(), kid: null, v: null, loaded: false, peserta: new Map(), testors: [], me: null, ttdPeserta: new Map(), padTestor: null, padPeserta: null, tpId: null, loginRes: null, warnaAwal: '', pegawai: null, tugas: [], tugasKid: null,
+  session: null, kegiatan: new Map(), kid: null, v: null, loaded: false, peserta: new Map(), testors: [], me: null, rompi: null, ttdPeserta: new Map(), padTestor: null, padPeserta: null, tpId: null, loginRes: null, warnaAwal: '', pegawai: null, tugas: [], tugasKid: null,
   pending: new Map(), sending: new Map(), saved: new Map(), localAt: new Map(), inflight: new Set(), timers: new Map(),
   tab: 'rekap', materi: 'push', editId: null, keys: {}, master: null, picked: new Set(), pollTimer: null, layarKode: null, polling: false,
 };
@@ -562,21 +562,104 @@ const URUT = {
   nama: (a, b) => natural(a.nama, b.nama),
 };
 const maxNo = () => { const v = parseNum($('#d-max').value, true); return v.ok && v.v ? v.v : 50; };
+const STATUS_ROMPI = ['Tersedia', 'Rusak', 'Hilang'];
+const adaInventaris = () => Boolean(S.rompi && S.rompi.length);
+/** Nomor rompi berstatus Tersedia per warna, untuk pembagian otomatis. */
+function stokTersedia() {
+  return Object.fromEntries(G.WARNA_DADA.map((w) => [w, (S.rompi || []).filter((r) => r.warna === w && r.status === 'Tersedia').map((r) => r.nomor)]));
+}
+function rencanaDada(ids) {
+  return adaInventaris() ? G.aturDadaStok(ids, stokTersedia()) : G.aturDada(ids, maxNo());
+}
+async function loadRompi(paksa) {
+  if (!isAdmin() || (!paksa && S.rompi)) return false;
+  try { S.rompi = await Api.call('rompi.list', { pin: pin() }); return true; }
+  catch (e) { $('#rompi-info').textContent = 'Inventaris tidak dapat dimuat: ' + e.message; return false; }
+}
+function renderRompi() {
+  const ada = adaInventaris();
+  $('#d-max-wrap').hidden = ada;
+  if (!S.rompi) { $('#rompi-info').textContent = 'Memuat…'; return; }
+  const dipakai = new Map(semua().filter((p) => p.warna && p.noDada).map((p) => [p.warna + '#' + Number(p.noDada), p]));
+  const per = (w, st) => S.rompi.filter((r) => r.warna === w && (!st || r.status === st));
+  $('#rompi-info').textContent = ada ? `${S.rompi.filter((r) => r.status === 'Tersedia').length} rompi tersedia` : '';
+  $('#rompi-ringkas').innerHTML = ada ? `<table><thead><tr><th>Warna</th><th class="n">Tersedia</th><th class="n">Rusak/hilang</th><th class="n">Dipakai kegiatan ini</th><th>Nomor</th></tr></thead><tbody>` +
+    G.WARNA_DADA.map((w) => {
+      const nos = per(w, 'Tersedia').map((r) => r.nomor);
+      const rentang = nos.length ? `${Math.min(...nos)}–${Math.max(...nos)}` : '–';
+      const pakai = [...dipakai.keys()].filter((k) => k.startsWith(w + '#')).length;
+      return `<tr><td><span class="bib" style="${bibStyle(w)}">${esc(w.split(' ').map((x) => x[0]).join(''))}</span> ${esc(w)}</td><td class="n">${nos.length}</td><td class="n">${per(w).length - nos.length}</td><td class="n">${pakai}</td><td>${rentang}</td></tr>`;
+    }).join('') + '</tbody></table>'
+    : '<p class="note" style="margin:0">Belum ada inventaris. Isi inventaris standar di bawah (bisa diubah per nomor), atau ketik langsung di sheet <b>Rompi</b>: kolom Warna, Nomor, Status (Tersedia/Rusak/Hilang), Catatan.</p>';
+  const w = $('#rompi-warna').value || G.WARNA_DADA[0];
+  $('#rompi-grid').innerHTML = per(w).map((r) => {
+    const p = dipakai.get(w + '#' + r.nomor);
+    const judul = `${w} ${r.nomor}: ${r.status}${r.catatan ? ' (' + r.catatan + ')' : ''}${p ? ' · dipakai ' + p.nama + ' (gel. ' + (p.gelombang || '–') + ')' : ''}`;
+    return `<button type="button" class="rp ${r.status.toLowerCase()}${p ? ' pakai' : ''}" data-no="${r.nomor}" title="${esc(judul)}" aria-label="${esc(judul)}">${r.nomor}</button>`;
+  }).join('') || '<p class="note" style="margin:0">Belum ada rompi warna ini.</p>';
+}
+async function simpanRompi(rows, pesan) {
+  try {
+    S.rompi = await Api.call('rompi.simpan', { pin: pin(), rows });
+    $('#rompi-msg').textContent = pesan;
+  } catch (e) { $('#rompi-msg').textContent = e.message; }
+  renderRompi();
+  renderVests();
+}
+async function onRompiIsi() {
+  const v = parseNum($('#rompi-max').value, true);
+  if (!v.ok || !v.v) { $('#rompi-msg').textContent = 'Isi nomor terbesar, misalnya 60.'; return; }
+  const btn = $('#rompi-isi');
+  btn.disabled = true;
+  try {
+    S.rompi = await Api.call('rompi.isi', { pin: pin(), maxNo: v.v });
+    $('#rompi-msg').textContent = `Inventaris dilengkapi sampai nomor ${v.v} untuk 5 warna. Rompi yang sudah tercatat tidak diubah.`;
+  } catch (e) { $('#rompi-msg').textContent = e.message; }
+  btn.disabled = false;
+  renderRompi();
+  renderVests();
+}
+function onRompiKlik(e) {
+  const b = e.target.closest('button[data-no]');
+  if (!b) return;
+  const w = $('#rompi-warna').value;
+  const r = S.rompi.find((x) => x.warna === w && x.nomor === Number(b.dataset.no));
+  const next = STATUS_ROMPI[(STATUS_ROMPI.indexOf(r.status) + 1) % STATUS_ROMPI.length];
+  b.disabled = true;
+  simpanRompi([{ ...r, status: next }], `${w} ${r.nomor} sekarang ${next}.`);
+}
+function onRompiTambah(e) {
+  e.preventDefault();
+  const w = $('#rompi-warna').value;
+  const v = parseNum($('#rompi-no').value, true);
+  if (!v.ok || !v.v) { $('#rompi-msg').textContent = 'Isi nomor rompi.'; return; }
+  if (S.rompi.some((x) => x.warna === w && x.nomor === v.v)) { $('#rompi-msg').textContent = `${w} ${v.v} sudah ada di inventaris.`; return; }
+  $('#rompi-no').value = '';
+  simpanRompi([{ warna: w, nomor: v.v, status: 'Tersedia', catatan: '' }], `${w} ${v.v} ditambahkan sebagai rompi cadangan.`);
+}
 function renderVests() {
   const n = S.peserta.size;
   const max = maxNo();
-  const kap = G.kapasitasRompi(max);
-  const contoh = kap ? G.aturDada(Array.from({ length: n && n <= kap ? n : Math.min(kap, 100) }, (_, i) => i), max) : [];
+  const kap = adaInventaris() ? S.rompi.filter((r) => r.status === 'Tersedia').length : G.kapasitasRompi(max);
+  let contoh = [];
+  let gagal = '';
+  try { contoh = kap ? rencanaDada(Array.from({ length: n && n <= kap ? n : Math.min(kap, 100) }, (_, i) => i)) : []; }
+  catch (e) { gagal = e.message; }
   const baris = (g) => {
     const list = contoh.filter((x) => x.gelombang === g);
     if (!list.length) return '';
     return `<div class="vests"><span class="note" style="margin:0;align-self:center;width:6.5em">Gelombang ${g}</span>` + G.WARNA_DADA.map((w) => {
-      const nos = list.filter((x) => x.warna === w).map((x) => Number(x.noDada));
-      return `<span class="bib" style="${bibStyle(w)}" title="${esc(w)}">${Math.min(...nos)}–${Math.max(...nos)}</span>`;
+      const nos = list.filter((x) => x.warna === w).map((x) => Number(x.noDada)).sort((a, b) => a - b);
+      if (!nos.length) return '';
+      const urut = nos[nos.length - 1] - nos[0] + 1 === nos.length;
+      const teks = urut ? `${nos[0]}–${nos[nos.length - 1]}` : nos.join(',');
+      return `<span class="bib vest" style="${bibStyle(w)}" title="${esc(w)}: ${nos.length} orang">${teks}</span>`;
     }).join('') + '</div>';
   };
-  const info = !kap ? '<b style="color:var(--red)">Minimal nomor 1–50 per warna untuk satu gelombang.</b>'
-    : `Stok ini cukup untuk ${kap} peserta (${kap / G.PER_GELOMBANG} gelombang).${n ? ` Kegiatan ini: ${n} peserta = ${Math.ceil(n / G.PER_GELOMBANG)} gelombang.` : ''}${n > kap ? ' <b style="color:var(--red)">Stok rompi tidak cukup.</b>' : ''}`;
+  const sumber = adaInventaris() ? 'Inventaris rompi' : 'Stok ini';
+  const info = gagal ? `<b style="color:var(--red)">${esc(gagal)}</b>`
+    : !kap ? '<b style="color:var(--red)">Minimal nomor 1–50 per warna untuk satu gelombang.</b>'
+      : `${sumber} cukup untuk ${adaInventaris() ? kap : kap + ' peserta (' + kap / G.PER_GELOMBANG + ' gelombang)'}${adaInventaris() ? ' peserta' : ''}.${n ? ` Kegiatan ini: ${n} peserta = ${Math.ceil(n / G.PER_GELOMBANG)} gelombang.` : ''}${n > kap ? ' <b style="color:var(--red)">Rompi tidak cukup.</b>' : ''}`;
   $('#vests').innerHTML = `<div style="display:grid;gap:2px;width:100%">${baris('1')}${baris('2')}<p class="note" style="margin:6px 0 0">${info}</p></div>`;
 }
 async function onAturDada() {
@@ -592,12 +675,12 @@ async function onAturDada() {
   btn.textContent = 'Bagi nomor dada';
   const list = semua().sort(URUT[$('#d-urut').value]);
   let rencana;
-  try { rencana = G.aturDada(list.map((p) => p.id), maxNo()); } catch (err) { $('#d-msg').textContent = err.message; return; }
+  try { rencana = rencanaDada(list.map((p) => p.id)); } catch (err) { $('#d-msg').textContent = err.message; return; }
   btn.disabled = true;
   const plan = rencana.filter((a) => { const p = effective(a.id); return p.gelombang !== a.gelombang || p.warna !== a.warna || String(p.noDada) !== a.noDada; });
   let done = 0;
   try {
-    if (Number(meta().maxNo) !== maxNo()) await saveKegiatanPatch({ maxNo: maxNo() });
+    if (!adaInventaris() && Number(meta().maxNo) !== maxNo()) await saveKegiatanPatch({ maxNo: maxNo() });
     for (const part of chunks(plan, BULK_CHUNK)) {
       const res = await Api.call('peserta.updateMany', { pin: pin(), kegiatanId: S.kid, updates: part.map((a) => ({ id: a.id, patch: { gelombang: a.gelombang, warna: a.warna, noDada: a.noDada } })) });
       res.forEach((r) => S.peserta.set(r.peserta.id, r.peserta));
@@ -646,6 +729,11 @@ async function onKelompokTambah(e) {
   const lain = semua().filter((x) => x.id !== p.id);
   const bentrokGel = lain.find((x) => String(x.gelombang || '') === gel && nomorSama(x.noDada, no));
   if (bentrokGel) { msg.textContent = `Nomor ${no} sudah dipakai ${bentrokGel.nama} (${bentrokGel.warna}) di gelombang ${gel}.`; return; }
+  if (adaInventaris()) {
+    const r = S.rompi.find((x) => x.warna === warna && nomorSama(x.nomor, no));
+    if (!r) { msg.textContent = `Rompi ${warna} ${no} belum ada di inventaris. Tambahkan dulu sebagai rompi cadangan.`; return; }
+    if (r.status !== 'Tersedia') { msg.textContent = `Rompi ${warna} ${no} berstatus ${r.status}.`; return; }
+  }
   const bentrokRompi = lain.find((x) => x.warna === warna && nomorSama(x.noDada, no));
   if (bentrokRompi) { msg.textContent = `Rompi ${warna} ${no} sudah dipakai ${bentrokRompi.nama} (gelombang ${bentrokRompi.gelombang}).`; return; }
   const asal = p.gelombang ? ` (dipindah dari gelombang ${p.gelombang} ${p.warna} ${p.noDada})` : '';
@@ -1295,7 +1383,7 @@ function renderTab() {
       Promise.all([loadTugas(true), loadTtdPeserta()]).then(() => { S.lembarMuat = false; S.keys.lb = ''; if (S.tab === 'lembar') renderLembar(); });
     }
   }
-  if (S.tab === 'peserta') { renderPesertaList(); loadMaster().then(renderMaster); }
+  if (S.tab === 'peserta') { renderPesertaList(); renderRompi(); loadMaster().then(renderMaster); }
   if (S.tab === 'testor') renderTestorTab();
 }
 function route() {
@@ -1305,6 +1393,7 @@ function route() {
   S.tab = allowed.includes(h) ? h : allowed[0];
   renderTab();
   if (S.tab === 'rekap' && isAdmin()) loadTugas(true).then((baru) => { if (baru && S.tab === 'rekap') renderRekap(); });
+  if (S.tab === 'peserta' && isAdmin()) loadRompi(true).then((baru) => { if (baru && S.tab === 'peserta') { renderRompi(); renderVests(); } });
 }
 function showApp() {
   $('#v-login').hidden = true;
@@ -1430,6 +1519,11 @@ function bindUi() {
   $('#tp-save').addEventListener('click', simpanTtdPeserta);
   $('#tp-close').addEventListener('click', tutupTtdPeserta);
   $('#lb-arsip').addEventListener('click', exportArsip);
+  $('#rompi-warna').innerHTML = G.WARNA_DADA.map((w) => `<option>${esc(w)}</option>`).join('');
+  $('#rompi-warna').addEventListener('change', renderRompi);
+  $('#rompi-isi').addEventListener('click', onRompiIsi);
+  $('#rompi-grid').addEventListener('click', onRompiKlik);
+  $('#rompi-tambah').addEventListener('submit', onRompiTambah);
   $('#lb-gerbang').addEventListener('click', onSelesaiKlik);
   $('#pg-pos').innerHTML = Object.entries(POS).map(([k, v]) => `<option value="${k}">${esc(v.label)}</option>`).join('');
   $('#pg-warna').innerHTML = ['', ...G.WARNA_DADA].map((w) => `<option value="${esc(w)}">${esc(w || 'Semua kelompok')}</option>`).join('');

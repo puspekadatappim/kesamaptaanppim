@@ -312,3 +312,29 @@ test('kegiatan dinyatakan selesai: input testor dikunci, admin bisa membuka kemb
   assert.equal(admin('kegiatan.selesai', { kegiatanId: keg.id, selesai: false }).data.selesai, null);
   assert.equal(updBudi().ok, true, 'setelah dibuka kembali testor bisa mengisi');
 });
+
+test('inventaris rompi: isi standar, tandai rusak, tambah cadangan, khusus admin', () => {
+  const { g, admin, keg } = siap();
+  assert.ok(g.ss.getSheetByName('Rompi'), 'setup membuat sheet Rompi');
+  assert.equal(admin('rompi.list').data.length, 0);
+  const isi = admin('rompi.isi', { maxNo: 60 });
+  assert.equal(isi.ok, true, isi.error);
+  assert.equal(isi.data.length, 300);
+  assert.ok(isi.data.every((r) => r.status === 'Tersedia'));
+  const simpan = admin('rompi.simpan', { rows: [{ warna: 'Merah', nomor: 7, status: 'Rusak', catatan: 'robek' }, { warna: 'Merah', nomor: 71, status: 'Tersedia' }] });
+  assert.equal(simpan.ok, true, simpan.error);
+  const list = admin('rompi.list').data;
+  assert.equal(list.length, 301);
+  assert.deepEqual(list.find((r) => r.warna === 'Merah' && r.nomor === 7), { warna: 'Merah', nomor: 7, status: 'Rusak', catatan: 'robek' });
+  assert.equal(admin('rompi.isi', { maxNo: 60 }).data.find((r) => r.warna === 'Merah' && r.nomor === 7).status, 'Rusak', 'isi ulang tidak menimpa status');
+  assert.equal(admin('rompi.simpan', { rows: [{ warna: 'Ungu', nomor: 1, status: 'Tersedia' }] }).code, 'invalid');
+  assert.equal(admin('rompi.simpan', { rows: [{ warna: 'Merah', nomor: 1, status: 'Dipinjam' }] }).code, 'invalid');
+  assert.equal(g.post({ action: 'rompi.list', pin: keg.pinTestor }).code, 'forbidden');
+});
+
+test('inventaris yang diketik manual di sheet tetap terbaca (status kosong = Tersedia)', () => {
+  const { g, admin } = siap();
+  const sh = g.ss.getSheetByName('Rompi');
+  sh.getRange(2, 1, 2, 4).setValues([['merah', 12, '', ''], ['Hijau tua', '05', 'rusak', '']]);
+  assert.deepEqual(admin('rompi.list').data.map((r) => [r.warna, r.nomor, r.status]), [['Merah', 12, 'Tersedia'], ['Hijau Tua', 5, 'Rusak']]);
+});
