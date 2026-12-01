@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="app-version" content="202612011441">
+<meta name="app-version" content="202612011456">
 <title>Tes Kesamaptaan PPI Madiun</title>
 <link rel="icon" href="assets/logo.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=202612011441">
+<link rel="stylesheet" href="styles.css?v=202612011456">
 </head>
 <body>
 <header class="top gut">
@@ -172,6 +172,23 @@
       </div>
     </div>
 
+    <div class="panel" style="margin-top:18px">
+      <h3>3 · Susun kelompok</h3>
+      <p class="note">Satu kelompok = satu gelombang + satu warna rompi. Anggota bisa lebih dari 10 dengan nomor dada tidak urut, misalnya Merah gelombang 1 berisi nomor 1–10 dan 71.</p>
+      <div class="filters" style="margin-bottom:10px">
+        <label>Gelombang<input id="klp-gel" inputmode="numeric" value="1" style="width:100px"></label>
+        <label>Warna<select id="klp-warna"></select></label>
+      </div>
+      <div class="scroll" id="klp-list"></div>
+      <form id="klp-add" class="row" autocomplete="off">
+        <label style="flex:2 1 240px">Tambah peserta ke kelompok ini<input id="klp-nama" list="klp-opsi" placeholder="Ketik nama atau NIT"></label>
+        <datalist id="klp-opsi"></datalist>
+        <label style="flex:0 1 120px">No. dada<input id="klp-no" inputmode="numeric"></label>
+        <button class="primary" type="submit" id="klp-go">Tambah</button>
+      </form>
+      <p class="note" id="klp-msg" style="margin:8px 0 0"></p>
+    </div>
+
     <details>
       <summary>Tambah atau ubah peserta secara manual</summary>
       <div class="panel">
@@ -210,6 +227,7 @@
         <p class="note" id="pg-info">Memuat daftar pegawai…</p>
         <div class="filters" style="margin-bottom:10px">
           <label>Tugaskan ke pos<select id="pg-pos"></select></label>
+          <label>Kelompok<select id="pg-warna"></select></label>
           <label style="flex:2 1 180px">Cari<input type="search" id="pg-q" placeholder="Nama, NIP, atau jabatan"></label>
         </div>
         <div class="tall" id="pg-list"></div>
@@ -278,9 +296,9 @@
 
 <footer class="app-foot gut"><div class="wrap"><img src="assets/logo.png" alt="Logo PPI Madiun"><span>© 2026 Pusat Pembangunan Karakter PPI Madiun</span></div></footer>
 
-<script src="config.js?v=202612011441"></script>
-<script src="api.js?v=202612011441"></script>
-<script src="scoring.js?v=202612011441"></script>
-<script src="app.js?v=202612011441"></script>
+<script src="config.js?v=202612011456"></script>
+<script src="api.js?v=202612011456"></script>
+<script src="scoring.js?v=202612011456"></script>
+<script src="app.js?v=202612011456"></script>
 </body>
 </html>

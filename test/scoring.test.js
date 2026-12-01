@@ -201,3 +201,21 @@ test('urutan prodi default TBJP, TEP, TMP, MTP, prodi lain di akhir', () => {
   const list = ['D3 MTP', 'D4 Lain', 'D3 TMP', 'D3 TBJP', 'D3 TEP'].sort(G.bandingProdi);
   assert.deepEqual(list, ['D3 TBJP', 'D3 TEP', 'D3 TMP', 'D3 MTP', 'D4 Lain']);
 });
+
+test('nomor dada ganda dalam satu gelombang terdeteksi walau warnanya berbeda', () => {
+  const ganda = G.nomorGandaGelombang([
+    { id: 'a', gelombang: '1', warna: 'Merah', noDada: '71' },
+    { id: 'b', gelombang: '1', warna: 'Kuning', noDada: '071' },
+    { id: 'c', gelombang: '2', warna: 'Merah', noDada: '71' },
+    { id: 'd', gelombang: '1', warna: 'Merah', noDada: '1' },
+    { id: 'e', gelombang: '', warna: '', noDada: '' },
+  ]);
+  assert.deepEqual([...ganda].sort(), ['a', 'b']);
+});
+
+test('kelompok boleh 11 orang dengan nomor tidak urut tanpa dianggap ganda', () => {
+  const kelompok = [...Array.from({ length: 10 }, (_, i) => ({ id: 'p' + i, gelombang: '1', warna: 'Merah', noDada: String(i + 1) })),
+    { id: 'p71', gelombang: '1', warna: 'Merah', noDada: '71' }];
+  assert.equal(G.nomorGandaGelombang(kelompok).size, 0);
+  assert.equal(G.duplikatDada(kelompok).size, 0);
+});

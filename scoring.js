@@ -212,6 +212,20 @@
     return new Set([...byKey.values()].filter((ids) => ids.length > 1).flat());
   }
 
+  /** Id peserta yang nomor dadanya dipakai lebih dari sekali dalam gelombang yang sama
+   *  (testor memanggil peserta dengan nomor, jadi nomor tidak boleh berulang dalam satu gelombang). */
+  function nomorGandaGelombang(list) {
+    const byKey = new Map();
+    list.forEach((p) => {
+      const g = String(p.gelombang || '').trim();
+      const n = String(p.noDada || '').trim().replace(/^0+(?=\d)/, '');
+      if (!g || !n) return;
+      const k = g + '#' + n;
+      byKey.set(k, [...(byKey.get(k) || []), p.id]);
+    });
+    return new Set([...byKey.values()].filter((ids) => ids.length > 1).flat());
+  }
+
   // Urutan baku program studi PPI Madiun untuk daftar peserta dan pembagian nomor dada.
   const PRODI_URUT = ['TBJP', 'TEP', 'TMP', 'MTP'];
 
@@ -230,7 +244,7 @@
   const api = Object.freeze({
     LARI_PUTARAN_M, BATAS_LULUS_NKA, BATAS_MATERI, HURUF, PUSH, SIT, LARI_TARUNA, LARI_TARUNI, WARNA_DADA, PER_GELOMBANG, PRODI_URUT,
     jarakLari, nilaiLari, nilaiPushUp, nilaiSitUp, nilaiShuttle, batasShuttle, konversi, hitung, tabelNorma, round2,
-    aturDada, duplikatDada, kapasitasRompi, kodeProdi, bandingProdi,
+    aturDada, duplikatDada, nomorGandaGelombang, kapasitasRompi, kodeProdi, bandingProdi,
   });
 
   if (typeof module === 'object' && module.exports) module.exports = api;

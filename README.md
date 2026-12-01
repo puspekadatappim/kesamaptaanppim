@@ -46,7 +46,9 @@ Data pribadi taruna **tidak** disimpan di repo ini; semuanya ada di Google Sheet
 
 ## Alur di hari tes
 1. Admin membuat kegiatan, memilih peserta (per tingkat/prodi), membagi nomor dada.
-2. Di tab **Testor**, admin menugaskan pegawai ke tiap pos (opsional: warna kelompok untuk Garjas A).
+2. Di tab **Testor**, admin menugaskan pegawai ke tiap pos, langsung ke kelompok (warna) untuk Garjas A, Push Up, dan Sit Up.
+   Testor langsung terbuka di kelompok dan gelombang yang belum selesai, tetapi tetap bisa pindah kelompok bila ada testor berhalangan.
+   Panel **Susun kelompok** (tab Peserta) menambah anggota kelompok dengan nomor dada bebas, misalnya Merah 1–10 dan 71.
 3. Admin membagikan **PIN kegiatan** ke petugas. Testor memilih nama, memasukkan NIP, membubuhkan **tanda tangan**
    (sekali per kegiatan), lalu PIN kegiatan; ia hanya bisa mengisi posnya dan server menolak input di luar pos.
    Petugas pos **TTD Peserta** (setelah shuttle run) menunjukkan hasil kepada peserta lalu meminta tanda tangannya;
@@ -56,6 +58,10 @@ Data pribadi taruna **tidak** disimpan di repo ini; semuanya ada di Google Sheet
 4. Buka **link layar TV** di browser TV/laptop → tombol *Layar penuh*.
 5. Testor mencatat di HP (Garjas A: putaran + kelebihan jarak; Garjas B: pilih pos).
 6. Admin mencetak lembar, atau **Export arsip semua peserta** (satu file HTML berisi seluruh lembar dan TTD, bisa dicetak ke PDF), dan per peserta dan mengunduh rekap CSV.
+
+## Siapa mengetes siapa
+Setiap nilai yang disimpan testor mencatat id testor per pos (kolom `olehA`, `olehB1`, `olehB2`, `olehB3` di sheet Peserta) dan satu baris di sheet **Log**.
+Admin melihatnya di **Rekap** (baris kecil di bawah nama), di **CSV** (kolom Testor Lari/Push Up/Sit Up/Shuttle), dan di kolom *TTD/NAMA SELEKSIOR* pada lembar.
 
 ## Pengembangan
 ```bash

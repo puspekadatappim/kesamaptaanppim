@@ -63,6 +63,16 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
   await pg.waitForFunction(() => /Selesai/.test(document.querySelector('#d-msg').textContent));
   console.log('dada:', await pg.textContent('#d-msg'), '| dup rows:', await pg.locator('#p-list tr.dup').count());
   console.log('urutan daftar peserta:', [...new Set(await pg.$$eval('#p-list tbody tr td:nth-child(7)', (td) => td.map((x) => x.textContent)))].join(' > '));
+  // Kelompok Merah gelombang 1: 10 orang, lalu tambah orang ke-11 bernomor 71.
+  await pg.fill('#klp-gel', '1'); await pg.selectOption('#klp-warna', 'Merah');
+  console.log('kelompok awal:', await pg.textContent('#klp-list p'));
+  const calon = await pg.$$eval('#klp-opsi option', (o) => o.filter((x) => /Gel\. 2/.test(x.textContent)).map((x) => x.value));
+  await pg.fill('#klp-nama', calon[0]); await pg.fill('#klp-no', '5'); await pg.click('#klp-go');
+  console.log('nomor 5 (bentrok):', await pg.textContent('#klp-msg'));
+  await pg.fill('#klp-no', '71'); await pg.click('#klp-go');
+  await pg.waitForFunction(() => /masuk kelompok/.test(document.querySelector('#klp-msg').textContent));
+  console.log('tambah nomor 71:', await pg.textContent('#klp-msg'));
+  console.log('kelompok sekarang:', await pg.textContent('#klp-list p'), '| nomor:', await pg.$$eval('#klp-list tbody tr .bib', (b) => b.map((x) => x.textContent).join(',')), '| baris merah:', await pg.locator('#p-list tr.dup').count());
   const pinTestor = (await pg.textContent('#k-pin')).trim();
   const layarLink = (await pg.textContent('#k-layar')).trim();
   console.log('pin testor:', /^\d{6}$/.test(pinTestor), '| layar link:', layarLink.replace(/layar=.*/, 'layar=…'));
@@ -72,9 +82,11 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
   await pg.waitForSelector('#pg-list button[data-pg]');
   console.log('pegawai:', await pg.textContent('#pg-info'));
   await pg.selectOption('#pg-pos', 'A');
+  await pg.selectOption('#pg-warna', 'Merah');
   await pg.click('#pg-list tr:has-text("Budi Santoso") button[data-pg]');
   await pg.waitForSelector('.ts-row:has-text("Budi Santoso")');
   await pg.selectOption('.ts-row:has-text("Budi Santoso") select[data-warna]', 'Merah');
+  await pg.selectOption('#pg-warna', '');
   await pg.selectOption('#pg-pos', 'B1');
   await pg.click('#pg-list tr:has-text("Sri Wahyuni") button[data-pg]');
   await pg.waitForSelector('.ts-row:has-text("Sri Wahyuni")');
@@ -116,7 +128,8 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
   const tp = await masukTestor('Budi Santoso', 0);
   console.log('Budi: tab', await tabTampak(tp), '| header', await tp.textContent('#who'), '| warna awal', await tp.inputValue('#f-warna'));
   await tp.waitForSelector('#cards-a .card');
-  await tp.selectOption('#f-gel', '1');
+  await tp.waitForFunction(() => document.querySelector('#f-gel').value !== '');
+  console.log('Budi otomatis di gelombang', await tp.inputValue('#f-gel'), 'kelompok', await tp.inputValue('#f-warna'), '| baris:', await tp.locator('#cards-a .card').count(), '| nomor terakhir:', await tp.locator('#cards-a .card .bib').last().textContent());
   console.log('HP garjas A gel 1 merah:', JSON.stringify(await muat(tp, '#cards-a .card')), 'tinggi layar 844');
   const duaKata = async (page, sel) => page.$$eval(sel, (els) => {
     const ctx = document.createElement('canvas').getContext('2d');
@@ -226,6 +239,13 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
   await pg.evaluate(() => { location.hash = 'rekap'; });
   await pg.waitForTimeout(2000);
   console.log('admin rekap sees result:', await pg.locator('#v-rekap .chip.lulus').count() > 0);
+  await pg.waitForSelector('#v-rekap .siapa');
+  console.log('rekap, siapa mengetes:', await pg.locator('#v-rekap tr:has(.chip.lulus) .siapa').first().textContent());
+  const [csvDl] = await Promise.all([pg.waitForEvent('download'), pg.click('#csv')]);
+  const csv = require('node:fs').readFileSync(await csvDl.path(), 'utf8').split('\r\n');
+  const kol = csv[0].split(';');
+  const baris = csv.slice(1).map((r) => r.split(';')).find((r) => r[kol.indexOf('Testor Lari')]);
+  console.log('CSV:', kol.slice(-5).join(' | '), '=>', baris ? kol.slice(-5).map((k) => baris[kol.indexOf(k)] || '–').join(' | ') : 'tidak ada');
   await pg.screenshot({ path: process.argv[2] + '/e2e-admin.png' });
   const bad = await tvp.evaluate(async () => (await fetch('https://api.test/exec?action=layar&k=salah')).json());
   console.log('wrong layar code:', bad.code);
