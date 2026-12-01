@@ -189,3 +189,15 @@ test('duplikat rompi (warna + nomor sama) terdeteksi', () => {
   ]);
   assert.deepEqual([...dup].sort(), ['a', 'b']);
 });
+
+test('kode prodi dikenali dari nama program studi', () => {
+  assert.equal(G.kodeProdi('D3 TBJP'), 'TBJP');
+  assert.equal(G.kodeProdi('d3 tep'), 'TEP');
+  assert.equal(G.kodeProdi('D3 MTP'), 'MTP');
+  assert.equal(G.kodeProdi('D4 Lain'), '');
+});
+
+test('urutan prodi default TBJP, TEP, TMP, MTP, prodi lain di akhir', () => {
+  const list = ['D3 MTP', 'D4 Lain', 'D3 TMP', 'D3 TBJP', 'D3 TEP'].sort(G.bandingProdi);
+  assert.deepEqual(list, ['D3 TBJP', 'D3 TEP', 'D3 TMP', 'D3 MTP', 'D4 Lain']);
+});

@@ -212,10 +212,25 @@
     return new Set([...byKey.values()].filter((ids) => ids.length > 1).flat());
   }
 
+  // Urutan baku program studi PPI Madiun untuk daftar peserta dan pembagian nomor dada.
+  const PRODI_URUT = ['TBJP', 'TEP', 'TMP', 'MTP'];
+
+  /** Kode prodi (TBJP/TEP/TMP/MTP) dari nama seperti "D3 TBJP"; string kosong bila tidak dikenal. */
+  function kodeProdi(prodi) {
+    const kata = String(prodi || '').toUpperCase().split(/[^A-Z0-9]+/);
+    return PRODI_URUT.find((k) => kata.includes(k)) || '';
+  }
+
+  /** Pembanding prodi: urutan baku dulu, prodi lain sesudahnya menurut abjad. */
+  function bandingProdi(a, b) {
+    const rank = (p) => { const i = PRODI_URUT.indexOf(kodeProdi(p)); return i < 0 ? PRODI_URUT.length : i; };
+    return rank(a) - rank(b) || String(a || '').localeCompare(String(b || ''), 'id');
+  }
+
   const api = Object.freeze({
-    LARI_PUTARAN_M, BATAS_LULUS_NKA, BATAS_MATERI, HURUF, PUSH, SIT, LARI_TARUNA, LARI_TARUNI, WARNA_DADA, PER_GELOMBANG,
+    LARI_PUTARAN_M, BATAS_LULUS_NKA, BATAS_MATERI, HURUF, PUSH, SIT, LARI_TARUNA, LARI_TARUNI, WARNA_DADA, PER_GELOMBANG, PRODI_URUT,
     jarakLari, nilaiLari, nilaiPushUp, nilaiSitUp, nilaiShuttle, batasShuttle, konversi, hitung, tabelNorma, round2,
-    aturDada, duplikatDada, kapasitasRompi,
+    aturDada, duplikatDada, kapasitasRompi, kodeProdi, bandingProdi,
   });
 
   if (typeof module === 'object' && module.exports) module.exports = api;

@@ -9,7 +9,7 @@ function seed(g) {
   const adminPin = g.ctx.setup();
   const prodi = ['D3 MTP', 'D3 TBJP', 'D3 TEP', 'D3 TMP'];
   const rows = [['Angkatan', 'NIT', 'Nama', 'Jenis Kelamin', 'Tingkat', 'Program Studi', 'Jenis', 'Status']];
-  for (let i = 0; i < 120; i++) rows.push([i % 3 ? '12 (2025)' : '11 (2024)', 2510000 + i, 'Taruna Uji ' + i, i % 5 ? 'Laki - laki' : 'Perempuan', i % 3 ? 2 : 3, prodi[i % 4], 'Mandiri', i % 17 ? 'Aktif' : 'Cuti']);
+  for (let i = 0; i < 120; i++) rows.push([i % 3 ? '12 (2025)' : '11 (2024)', 2510000 + i, ['Achmad Bintang Kurniawan', 'Nabila Annastasya Putri', 'Muhammad Raffi Chasya El Fachrezi', 'Elsa Bunga'][i % 4] + ' ' + i, i % 5 ? 'Laki - laki' : 'Perempuan', i % 3 ? 2 : 3, prodi[i % 4], 'Mandiri', i % 17 ? 'Aktif' : 'Cuti']);
   g.ss.getSheetByName('Taruna').getRange(1, 1, rows.length, 8).setValues(rows);
   return adminPin;
 }
@@ -52,6 +52,7 @@ async function wire(ctx, g, errs) {
   await pg.click('#d-go'); await pg.click('#d-go');
   await pg.waitForFunction(() => /Selesai/.test(document.querySelector('#d-msg').textContent));
   console.log('dada:', await pg.textContent('#d-msg'), '| dup rows:', await pg.locator('#p-list tr.dup').count());
+  console.log('urutan daftar peserta:', [...new Set(await pg.$$eval('#p-list tbody tr td:nth-child(7)', (td) => td.map((x) => x.textContent)))].join(' > '));
   const pinTestor = (await pg.textContent('#k-pin')).trim();
   const layarLink = (await pg.textContent('#k-layar')).trim();
   console.log('pin testor:', /^\d{6}$/.test(pinTestor), '| layar link:', layarLink.replace(/layar=.*/, 'layar=…'));
@@ -65,11 +66,19 @@ async function wire(ctx, g, errs) {
   console.log('testor tabs visible:', await tp.$$eval('#tabs a', (as) => as.filter((a) => a.offsetParent).map((a) => a.dataset.tab).join(',')));
   await tp.evaluate(() => { location.hash = 'garjas-a'; });
   await tp.waitForSelector('#cards-a .card');
+  await tp.selectOption('#f-gel', '1'); await tp.selectOption('#f-warna', 'Merah');
+  const muat = async (sel) => tp.$$eval(sel, (cs) => ({ n: cs.length, bawah: Math.round(cs[cs.length - 1].getBoundingClientRect().bottom) }));
+  console.log('HP garjas A gel 1 merah:', JSON.stringify(await muat('#cards-a .card')), 'tinggi layar 844');
+  await tp.screenshot({ path: process.argv[2] + '/e2e-hp-a.png' });
   const c0 = tp.locator('#cards-a .card').first();
   for (let i = 0; i < 5; i++) await c0.locator('[data-step="1"]').click();
   await c0.locator('[data-f=lariLebih]').fill('32');
   await tp.evaluate(() => { location.hash = 'garjas-b'; });
+  await tp.waitForSelector('#cards-b .card');
+  console.log('HP garjas B push up:', JSON.stringify(await muat('#cards-b .card')));
+  await tp.screenshot({ path: process.argv[2] + '/e2e-hp-b.png' });
   await tp.click('#seg-b [data-m=all]');
+  console.log('HP garjas B semua:', JSON.stringify(await muat('#cards-b .card')));
   const b0 = tp.locator('#cards-b .card').first();
   await b0.locator('[data-f=pushUp]').fill('38'); await b0.locator('[data-f=sitUp]').fill('36'); await b0.locator('[data-f=shuttle]').fill('18,4');
   await tp.waitForFunction(() => document.querySelector('#sync').textContent === 'Tersimpan', null, { timeout: 8000 });
@@ -84,6 +93,7 @@ async function wire(ctx, g, errs) {
   console.log('tv quads:', await tvp.locator('.quad').count(), '| rows:', await tvp.locator('.quad tbody tr').count(), '| login hidden:', await tvp.isHidden('#v-login'));
   const nka = await tvp.$$eval('.quad td.nka b', (bs) => bs.map((x) => x.textContent));
   console.log('tv nka shown:', nka.join(','));
+  console.log('tv kuadran:', await tvp.$$eval('.qh b', (bs) => bs.map((b) => b.textContent + ' ' + getComputedStyle(b.parentElement).backgroundColor).join(' | ')));
   await tvp.screenshot({ path: process.argv[2] + '/e2e-tv.png' });
 
   await pg.evaluate(() => { location.hash = 'rekap'; });

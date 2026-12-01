@@ -57,15 +57,15 @@
   </div>
 
   <div class="filters" id="filters" hidden>
-    <label>Gelombang<select id="f-gel"></select></label>
-    <label>Warna dada<select id="f-warna"></select></label>
-    <label>Prodi<select id="f-prodi"></select></label>
-    <label>Jenis kelamin<select id="f-jk"><option value="">Semua</option><option value="L">Taruna</option><option value="P">Taruni</option></select></label>
-    <label id="f-status-wrap">Status<select id="f-status">
+    <label><span class="lt">Gelombang</span><select id="f-gel" aria-label="Gelombang"></select></label>
+    <label><span class="lt">Warna dada</span><select id="f-warna" aria-label="Warna dada"></select></label>
+    <label class="f-extra">Prodi<select id="f-prodi"></select></label>
+    <label class="f-extra">Jenis kelamin<select id="f-jk"><option value="">Semua</option><option value="L">Taruna</option><option value="P">Taruni</option></select></label>
+    <label id="f-status-wrap" class="f-extra">Status<select id="f-status">
       <option value="">Semua</option><option value="lulus">Lulus</option><option value="ulang-materi">Ulang materi</option>
       <option value="ulang-semua">Ulang seluruh</option><option value="belum">Belum lengkap</option><option value="medis">Tidak diizinkan medis</option>
     </select></label>
-    <label>Cari<input type="search" id="f-q" placeholder="Nama, NIT, no. dada"></label>
+    <label class="f-extra">Cari<input type="search" id="f-q" placeholder="Nama, NIT, no. dada"></label>
   </div>
 
   <section id="v-rekap" data-view="rekap" hidden></section>
@@ -80,9 +80,9 @@
     <h2>Garjas B</h2>
     <p class="note">Pilih pos Anda. Push up dan sit up dicatat dalam jumlah gerakan benar selama 1 menit; shuttle run dalam detik sampai seperseratus (contoh 16,25).</p>
     <div class="seg" id="seg-b" role="group" aria-label="Pos Garjas B">
-      <button data-m="push" aria-pressed="true">B1 · Push Up</button>
-      <button data-m="sit" aria-pressed="false">B2 · Sit Up</button>
-      <button data-m="shuttle" aria-pressed="false">B3 · Shuttle Run</button>
+      <button data-m="push" aria-pressed="true">Push Up</button>
+      <button data-m="sit" aria-pressed="false">Sit Up</button>
+      <button data-m="shuttle" aria-pressed="false">Shuttle Run</button>
       <button data-m="all" aria-pressed="false">Semua</button>
     </div>
     <div class="cards" id="cards-b" style="margin-top:16px"></div>

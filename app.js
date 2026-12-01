@@ -31,6 +31,7 @@ const jkLabel = (jk) => (jk === 'P' ? 'Taruni' : 'Taruna');
 const meta = () => S.kegiatan.get(S.kid) || {};
 const tglPanjang = (iso) => (iso ? new Date(iso + 'T00:00:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }) : '');
 const uniq = (arr) => [...new Set(arr.filter(Boolean))].sort(natural);
+const byProdiNama = (a, b) => G.bandingProdi(a.prodi, b.prodi) || natural(a.nama, b.nama);
 const store = {
   get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
   set: (k, v) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* preferensi tampilan saja */ } },
@@ -61,7 +62,7 @@ function showError(e) {
 /* ---------- data peserta ---------- */
 const effective = (id) => ({ id, ...S.peserta.get(id), ...(S.pending.get(id) || {}) });
 function semua() {
-  return [...S.peserta.keys()].map(effective).sort((a, b) => natural(a.gelombang, b.gelombang) || natural(a.noDada, b.noDada) || natural(a.nama, b.nama));
+  return [...S.peserta.keys()].map(effective).sort((a, b) => natural(a.gelombang, b.gelombang) || natural(a.noDada, b.noDada) || byProdiNama(a, b));
 }
 function filtered(withStatus) {
   const f = { gel: $('#f-gel').value, warna: $('#f-warna').value, prodi: $('#f-prodi').value, jk: $('#f-jk').value, q: $('#f-q').value.trim().toLowerCase(), st: $('#f-status').value };
@@ -136,10 +137,11 @@ function fillSelect(sel, values, allLabel) {
 function refreshFilters() {
   const all = semua();
   const gels = uniq(all.map((p) => String(p.gelombang ?? '')));
-  fillSelect($('#f-gel'), gels, 'Semua');
+  fillSelect($('#f-gel'), gels, 'Semua gelombang');
   fillSelect($('#l-gel'), gels, 'Semua');
-  fillSelect($('#f-warna'), uniq(all.map((p) => p.warna)), 'Semua');
-  fillSelect($('#f-prodi'), uniq(all.map((p) => p.prodi)), 'Semua');
+  const warnaAda = uniq(all.map((p) => p.warna));
+  fillSelect($('#f-warna'), [...G.WARNA_DADA.filter((w) => warnaAda.includes(w)), ...warnaAda.filter((w) => !G.WARNA_DADA.includes(w))], 'Semua warna');
+  fillSelect($('#f-prodi'), uniq(all.map((p) => p.prodi)).sort(G.bandingProdi), 'Semua');
 }
 
 /* ---------- rekap ---------- */
@@ -208,29 +210,32 @@ function downloadCsv(rows) {
 }
 
 /* ---------- kartu input ---------- */
-function inputHtml(f, p, w) {
+function inputHtml(f, p, label) {
   const dec = f === 'shuttle';
-  return `<input data-f="${f}" inputmode="${dec ? 'decimal' : 'numeric'}" value="${esc(fmtIn(p[f]))}" style="${w ? `width:${w}` : ''}">`;
+  return `<input data-f="${f}" class="in-${f}" inputmode="${dec ? 'decimal' : 'numeric'}" value="${esc(fmtIn(p[f]))}" aria-label="${esc(label + ' ' + p.nama)}">`;
 }
 function whoHtml(p) {
-  return `<div class="who">${bib(p)}<div><b>${esc(p.nama)}</b><small>${jkLabel(p.jk)} · Gel. ${esc(p.gelombang || '–')} · ${esc(p.warna || '–')}${p.izin === 'tidak' ? ' · <b style="color:var(--red)">tidak diizinkan medis</b>' : ''}</small></div></div>`;
+  const medis = p.izin === 'tidak' ? ' · <b style="color:var(--red)">tidak diizinkan medis</b>' : '';
+  return `<div class="who">${bib(p)}<div class="nm"><b>${esc(p.nama)}</b><small>${jkLabel(p.jk)} · ${esc(G.kodeProdi(p.prodi) || p.prodi || '')}${medis}</small></div></div>`;
 }
 function cardA(p) {
   return `<article class="card" data-id="${esc(p.id)}">${whoHtml(p)}<div class="ctl">
-    <label>Putaran<div class="step"><button type="button" data-step="-1" aria-label="Kurangi putaran">−</button>${inputHtml('lariPutaran', p)}<button type="button" data-step="1" aria-label="Tambah putaran">+</button></div></label>
-    <label>Kelebihan (m)${inputHtml('lariLebih', p, '92px')}</label>
-    <div class="res"><span class="v" data-o="nA"></span><small data-o="meter"></small></div></div></article>`;
+    <div class="step"><button type="button" data-step="-1" aria-label="Kurangi putaran ${esc(p.nama)}">−</button>${inputHtml('lariPutaran', p, 'Putaran')}<button type="button" data-step="1" aria-label="Tambah putaran ${esc(p.nama)}">+</button></div>
+    ${inputHtml('lariLebih', p, 'Kelebihan jarak')}</div>
+    <div class="res"><span class="v" data-o="nA"></span><small data-o="meter"></small></div></article>`;
 }
+const headA = () => '<div class="cards-head"><span>Peserta</span><span class="hc"><span class="h-step">Putaran</span><span class="h-in">Lebih (m)</span></span><span class="h-res">Nilai</span></div>';
 const B_LABEL = { pushUp: 'Push up', sitUp: 'Sit up', shuttle: 'Shuttle (dtk)' };
 const B_OUT = { pushUp: 'nPush', sitUp: 'nSit', shuttle: 'nShuttle' };
 function bFields() { return { push: ['pushUp'], sit: ['sitUp'], shuttle: ['shuttle'], all: ['pushUp', 'sitUp', 'shuttle'] }[S.materi]; }
 function cardB(p) {
   const fs = bFields();
   const one = fs.length === 1;
-  const ctl = fs.map((f) => `<label>${B_LABEL[f]}${inputHtml(f, p, one ? '120px' : '84px')}${one ? '' : `<small data-o="${B_OUT[f]}" style="color:var(--ink)"></small>`}</label>`).join('');
-  const res = one ? `<div class="res"><span class="v" data-o="${B_OUT[fs[0]]}"></span><small>nilai</small></div>` : '<div class="res"><span class="v" data-o="rataB"></span><small>rata-rata B</small></div>';
-  return `<article class="card" data-id="${esc(p.id)}">${whoHtml(p)}<div class="ctl">${ctl}${res}</div></article>`;
+  const ctl = fs.map((f) => `<span class="cell">${inputHtml(f, p, B_LABEL[f])}${one ? '' : `<small data-o="${B_OUT[f]}"></small>`}</span>`).join('');
+  const res = one ? `<span class="v" data-o="${B_OUT[fs[0]]}"></span>` : '<span class="v" data-o="rataB"></span><small>rata B</small>';
+  return `<article class="card${one ? '' : ' multi'}" data-id="${esc(p.id)}">${whoHtml(p)}<div class="ctl">${ctl}</div><div class="res">${res}</div></article>`;
 }
+const headB = () => `<div class="cards-head${bFields().length > 1 ? ' multi' : ''}"><span>Peserta</span><span class="hc">${bFields().map((f) => `<span class="h-in">${B_LABEL[f]}</span>`).join('')}</span><span class="h-res">${bFields().length === 1 ? 'Nilai' : 'Rata'}</span></div>`;
 function patchCard(card) {
   if (!S.peserta.has(card.dataset.id)) return;
   const p = effective(card.dataset.id);
@@ -240,22 +245,22 @@ function patchCard(card) {
     const k = o.dataset.o;
     const v = h[k];
     const isV = o.classList.contains('v');
-    if (k === 'meter') o.textContent = v === null ? 'belum dicatat' : `${fmt(v)} m`;
+    if (k === 'meter') o.textContent = v === null ? '' : `${fmt(v)} m`;
     else if (k === 'rataB') o.textContent = v === null ? '–' : fmt(v, 1);
     else if (v === null) o.textContent = isV ? '–' : '';
-    else o.textContent = isV ? fmt(v) : `nilai ${fmt(v)}`;
+    else o.textContent = fmt(v);
     o.classList.toggle('low', isV && typeof v === 'number' && v < G.BATAS_MATERI);
   });
   const fs = S.tab === 'garjas-a' ? ['nA'] : bFields().map((f) => B_OUT[f]);
   card.classList.toggle('done', fs.every((k) => h[k] !== null));
 }
-function renderCards(boxSel, cardFn, key) {
+function renderCards(boxSel, cardFn, key, headFn) {
   const box = $(boxSel);
   if (noKegiatan() || !S.peserta.size) { box.innerHTML = loadingOr(emptyState()); S.keys[key] = ''; return; }
   const rows = filtered(false);
   const sig = S.kid + '|' + S.materi + '|' + rows.map((p) => [p.id, p.nama, p.noDada, p.warna, p.jk, p.gelombang, p.izin].join('~')).join('|');
   if (S.keys[key] !== sig) {
-    box.innerHTML = rows.map(cardFn).join('') || '<p class="note">Tidak ada peserta yang cocok dengan filter.</p>';
+    box.innerHTML = rows.length ? headFn() + rows.map(cardFn).join('') : '<p class="note">Tidak ada peserta yang cocok dengan filter.</p>';
     S.keys[key] = sig;
   }
   $$('.card', box).forEach(patchCard);
@@ -276,7 +281,7 @@ function onCardInput(e) {
 function onStep(e) {
   const b = e.target.closest('button[data-step]');
   if (!b) return;
-  const inp = $('input[data-f=lariPutaran]', b.parentElement);
+  const inp = $('input[data-f=lariPutaran]', b.closest('.step'));
   const cur = parseNum(inp.value, true);
   inp.value = String(Math.min(12, Math.max(0, (cur.ok && cur.v !== null ? cur.v : 0) + Number(b.dataset.step))));
   inp.dispatchEvent(new Event('input', { bubbles: true }));
@@ -346,13 +351,13 @@ async function loadMaster() {
   }
   if (!S.master.length) { $('#m-info').textContent = 'Sheet "Taruna" masih kosong. Tempel data dari Excel database taruna ke sheet tersebut (baris pertama = judul kolom).'; return; }
   fillSelect($('#t-tingkat'), uniq(S.master.map(tingkatLabel)), 'Semua tingkat');
-  fillSelect($('#t-prodi'), uniq(S.master.map((t) => t.prodi)), 'Semua prodi');
+  fillSelect($('#t-prodi'), uniq(S.master.map((t) => t.prodi)).sort(G.bandingProdi), 'Semua prodi');
   renderMaster();
 }
 const tingkatLabel = (t) => (t.tingkat === null || t.tingkat === undefined || t.tingkat === '' ? '' : 'Tingkat ' + t.tingkat);
 function masterFiltered() {
   const tk = $('#t-tingkat').value; const pr = $('#t-prodi').value; const jk = $('#t-jk').value; const q = $('#t-q').value.trim().toLowerCase();
-  return (S.master || []).filter((t) => (!tk || tingkatLabel(t) === tk) && (!pr || t.prodi === pr) && (!jk || t.jk === jk) && (!q || t.nama.toLowerCase().includes(q) || t.nit.includes(q)));
+  return (S.master || []).filter((t) => (!tk || tingkatLabel(t) === tk) && (!pr || t.prodi === pr) && (!jk || t.jk === jk) && (!q || t.nama.toLowerCase().includes(q) || t.nit.includes(q))).sort(byProdiNama);
 }
 function renderMaster() {
   if (!S.master || !S.master.length) return;
@@ -405,7 +410,7 @@ async function onAddMaster() {
 
 /* ---------- nomor dada ---------- */
 const URUT = {
-  prodi: (a, b) => natural(a.prodi, b.prodi) || natural(a.nama, b.nama),
+  prodi: byProdiNama,
   tingkat: (a, b) => natural(a.tingkat, b.tingkat) || natural(a.prodi, b.prodi) || natural(a.nama, b.nama),
   jk: (a, b) => natural(a.jk, b.jk) || natural(a.prodi, b.prodi) || natural(a.nama, b.nama),
   nama: (a, b) => natural(a.nama, b.nama),
@@ -469,7 +474,7 @@ function renderPesertaList() {
   $('#p-dup').innerHTML = dup.size ? `<b style="color:var(--red)">${dup.size} peserta memakai rompi (warna + nomor) yang sama.</b> Baris merah di bawah perlu diperbaiki.` : '';
   renderVests();
   if (!rows.length) { $('#p-list').innerHTML = `<p class="note">${noKegiatan() ? 'Buat atau pilih kegiatan dulu.' : 'Belum ada peserta.'}</p>`; S.keys.p = ''; return; }
-  const byName = [...rows].sort((a, b) => natural(a.nama, b.nama));
+  const byName = [...rows].sort(byProdiNama);
   const izin = { ya: 'Diizinkan', tidak: 'Tidak diizinkan', '': '–' };
   const sig = S.kid + '|' + byName.map((p) => [p.id, p.nama, p.nit, p.jk, p.prodi, p.tensi, p.izin].join('~')).join('|');
   if (S.keys.p !== sig) {
@@ -671,7 +676,14 @@ function renderCalc() {
 }
 
 /* ---------- layar TV (tanpa login) ---------- */
-const PRODI_WARNA = ['#d7141a', '#1d5fd1', '#1d7f46', '#c06a00', '#7b3fc4', '#0e7c86'];
+// Kuadran layar TV: urutan kiri atas, kanan atas, kiri bawah, kanan bawah.
+const LAYAR_PRODI = [
+  { kode: 'TEP', bg: '#ffd200', fg: '#15181c' },
+  { kode: 'MTP', bg: '#1d7f46', fg: '#ffffff' },
+  { kode: 'TMP', bg: '#1d5fd1', fg: '#ffffff' },
+  { kode: 'TBJP', bg: '#d7141a', fg: '#ffffff' },
+];
+const LAYAR_LAIN = { bg: '#5d6168', fg: '#ffffff' };
 const SCROLL_PX_PER_S = 30;
 const SCROLL_PAUSE_MS = 4000;
 const lastSeen = new Map();
@@ -696,22 +708,28 @@ function renderLayar() {
     S.keys.l = '';
     return;
   }
-  const prodis = [...new Set(rows.map((p) => p.prodi || 'Tanpa prodi'))].sort(natural);
-  const sig = gel + '|' + prodis.join('|');
+  const kodeDikenal = new Set(LAYAR_PRODI.map((q) => q.kode));
+  const namaProdi = (kode) => (rows.find((p) => G.kodeProdi(p.prodi) === kode) || { prodi: 'D3 ' + kode }).prodi;
+  const lain = [...new Set(rows.filter((p) => !kodeDikenal.has(G.kodeProdi(p.prodi))).map((p) => p.prodi || 'Tanpa prodi'))].sort(natural);
+  const quads = [
+    ...LAYAR_PRODI.map((q) => ({ ...q, judul: namaProdi(q.kode), ambil: (p) => G.kodeProdi(p.prodi) === q.kode })),
+    ...lain.map((pr) => ({ ...LAYAR_LAIN, judul: pr, ambil: (p) => (p.prodi || 'Tanpa prodi') === pr && !kodeDikenal.has(G.kodeProdi(p.prodi)) })),
+  ];
+  const sig = gel + '|' + quads.map((q) => q.judul).join('|');
   const firstRender = S.keys.l !== sig;
   if (firstRender) {
-    const cols = prodis.length <= 1 ? 1 : (prodis.length <= 4 ? 2 : 3);
+    const cols = quads.length <= 4 ? 2 : 3;
     box.style.setProperty('--qc', cols);
-    box.style.setProperty('--qr', Math.ceil(prodis.length / cols));
-    box.innerHTML = prodis.map((pr, i) => `<div class="quad" style="--q:${PRODI_WARNA[i % PRODI_WARNA.length]}"><div class="qh"><b>${esc(pr)}</b><span data-qn></span></div>
+    box.style.setProperty('--qr', Math.ceil(quads.length / cols));
+    box.innerHTML = quads.map((q) => `<div class="quad" style="--q:${q.bg};--qf:${q.fg}"><div class="qh"><b>${esc(q.judul)}</b><span data-qn></span></div>
       <div class="qs"><table><colgroup><col style="width:9%"><col><col style="width:11%"><col style="width:10%"><col style="width:10%"><col style="width:11%"><col style="width:15%"></colgroup>
       <thead><tr><th>Dada</th><th style="text-align:left">Nama</th><th>Lari</th><th>Push up</th><th>Sit up</th><th>Shuttle</th><th>NKA</th></tr></thead><tbody></tbody></table></div></div>`).join('');
     S.keys.l = sig;
   }
   $$('.quad', box).forEach((q, i) => {
-    const list = rows.filter((p) => (p.prodi || 'Tanpa prodi') === prodis[i]);
+    const list = rows.filter(quads[i].ambil);
     const done = list.filter((p) => G.hitung(p).nka !== null).length;
-    $('[data-qn]', q).textContent = `${list.length} peserta · ${done} lengkap`;
+    $('[data-qn]', q).textContent = list.length ? `${list.length} peserta · ${done} lengkap` : 'Tidak ada peserta';
     $('tbody', q).innerHTML = list.map((p) => layarRow(p, firstRender)).join('');
   });
 }
@@ -767,6 +785,7 @@ function onData() { refreshFilters(); renderTab(); }
 const TABS = ['rekap', 'garjas-a', 'garjas-b', 'lembar', 'peserta', 'norma'];
 const ADMIN_TABS = ['lembar', 'peserta'];
 function renderTab() {
+  document.body.dataset.tab = S.tab;
   if (S.tab === 'layar') { renderLayar(); return; }
   if (!S.session) return;
   $$('[data-view]').forEach((v) => { v.hidden = v.dataset.view !== S.tab; });
@@ -775,8 +794,8 @@ function renderTab() {
   $('#kbar').hidden = S.tab === 'norma';
   $('#f-status-wrap').hidden = S.tab !== 'rekap';
   if (S.tab === 'rekap') renderRekap();
-  if (S.tab === 'garjas-a') renderCards('#cards-a', cardA, 'a');
-  if (S.tab === 'garjas-b') renderCards('#cards-b', cardB, 'b');
+  if (S.tab === 'garjas-a') renderCards('#cards-a', cardA, 'a', headA);
+  if (S.tab === 'garjas-b') renderCards('#cards-b', cardB, 'b', headB);
   if (S.tab === 'lembar') renderLembar();
   if (S.tab === 'peserta') { renderPesertaList(); loadMaster().then(renderMaster); }
 }
