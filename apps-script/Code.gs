@@ -19,7 +19,9 @@
 const SHEET = { kegiatan: 'Kegiatan', peserta: 'Peserta', taruna: 'Taruna', pegawai: 'Pegawai', testor: 'Testor', log: 'Log' };
 const KEG_COLS = ['id', 'periode', 'tanggal', 'kota', 'koordinator', 'nip', 'maxNo', 'pinTestor', 'kodeLayar', 'createdAt', 'updatedAt'];
 const PES_COLS = ['id', 'kegiatanId', 'nit', 'nama', 'jk', 'prodi', 'angkatan', 'tingkat', 'gelombang', 'warna', 'noDada', 'noFormulir',
-  'usia', 'tensi', 'izin', 'lariPutaran', 'lariLebih', 'pushUp', 'sitUp', 'shuttle', 'createdAt', 'updatedAt'];
+  'usia', 'tensi', 'izin', 'lariPutaran', 'lariLebih', 'pushUp', 'sitUp', 'shuttle', 'createdAt', 'updatedAt',
+  // Testor yang terakhir mengisi tiap pos (untuk TTD di lembar peserta). Kolom baru selalu ditambahkan di akhir.
+  'olehA', 'olehB1', 'olehB2', 'olehB3'];
 const NUM_FIELDS = {
   lariPutaran: [0, 12, true], lariLebih: [0, 599, true], pushUp: [0, 150, true], sitUp: [0, 150, true],
   shuttle: [5, 60, false], usia: [0, 99, true], tingkat: [0, 9, true], maxNo: [10, 990, true],
@@ -29,7 +31,9 @@ const KEG_EDITABLE = ['periode', 'tanggal', 'kota', 'koordinator', 'nip', 'maxNo
 const PES_EDITABLE_ADMIN = ['nit', 'nama', 'jk', 'prodi', 'angkatan', 'tingkat', 'gelombang', 'warna', 'noDada', 'noFormulir',
   'usia', 'tensi', 'izin', 'lariPutaran', 'lariLebih', 'pushUp', 'sitUp', 'shuttle'];
 const PES_EDITABLE_TESTOR = ['lariPutaran', 'lariLebih', 'pushUp', 'sitUp', 'shuttle', 'tensi', 'izin', 'usia'];
-const TES_COLS = ['id', 'kegiatanId', 'nip', 'nama', 'pos', 'warna', 'createdAt'];
+const TES_COLS = ['id', 'kegiatanId', 'nip', 'nama', 'pos', 'warna', 'createdAt', 'ttd'];
+const TTD_PREFIX = 'data:image/png;base64,';
+const TTD_MAX = 45000; // batas aman isi satu sel Google Sheets (50.000 karakter)
 const LOG_COLS = ['waktu', 'kegiatanId', 'testorId', 'testor', 'pos', 'pesertaId', 'peserta', 'perubahan'];
 // Pos tes dan kolom nilai yang boleh diisi testor di pos tersebut.
 const POS_FIELDS = { A: ['lariPutaran', 'lariLebih'], B1: ['pushUp'], B2: ['sitUp'], B3: ['shuttle'] };
@@ -68,7 +72,12 @@ function gantiPinAdmin() {
 
 function ensureSheet_(ss, name, cols) {
   const sh = ss.getSheetByName(name) || ss.insertSheet(name);
-  if (sh.getLastRow() === 0) sh.getRange(1, 1, 1, cols.length).setValues([cols]);
+  // Tulis judul kolom yang belum ada (sheet baru, atau kolom baru di akhir sheet lama); data tidak disentuh.
+  const head = sh.getRange(1, 1, 1, cols.length).getValues()[0];
+  if (cols.some((c, i) => String(head[i] || '') !== c)) {
+    cols.forEach((c, i) => { if (head[i] !== '' && head[i] !== undefined && String(head[i]) !== c) throw fail_('setup', 'Kolom ke-' + (i + 1) + ' sheet ' + name + ' adalah "' + head[i] + '", seharusnya "' + c + '".'); });
+    sh.getRange(1, 1, 1, cols.length).setValues([cols]);
+  }
   sh.setFrozenRows(1);
   // Kolom teks diformat '@' agar tanggal, NIT, dan nomor dada tidak diubah otomatis oleh Sheets.
   cols.forEach((c, i) => {
@@ -133,6 +142,7 @@ const ROUTES = {
   'testor.add': (req) => { needAdmin_(req); return withLock_(() => addTestor_(req.kegiatanId, req.rows || [])); },
   'testor.update': (req) => { needAdmin_(req); return withLock_(() => updateTestor_(req.kegiatanId, req.id, req.patch || {})); },
   'testor.delete': (req) => { needAdmin_(req); return withLock_(() => deleteTestor_(req.kegiatanId, req.ids || [])); },
+  'testor.ttd': (req) => { const who = needAccess_(req, req.kegiatanId); return withLock_(() => simpanTtd_(req.kegiatanId, req.testorId, req.ttd, who.role)); },
   'peserta.delete': (req) => { needAdmin_(req); return withLock_(() => deletePeserta_(req.kegiatanId, req.ids || [])); },
 };
 
@@ -420,6 +430,7 @@ function updatePeserta_(kegiatanId, updates, akses) {
       if (allowed.indexOf(c) < 0) throw fail_('forbidden', akses.pos ? 'Pos ' + akses.pos + ' tidak boleh mengisi ' + c + '.' : 'Kolom ' + c + ' tidak boleh diubah.');
       cur[c] = clean_(c, patch[c]);
     });
+    if (akses.pos && akses.testorId) cur['oleh' + akses.pos] = akses.testorId;
     cur.updatedAt = t;
     range.setValues([toRow_(PES_COLS, cur)]);
     logs.push([waktu_(), kegiatanId, akses.testorId, akses.label, akses.pos, cur.id, cur.nama,
@@ -478,7 +489,7 @@ function listPegawai_() {
 }
 
 function publicTestor_(t) {
-  return { id: t.id, nama: t.nama, pos: t.pos, warna: t.warna };
+  return { id: t.id, nama: t.nama, pos: t.pos, warna: t.warna, adaTtd: Boolean(t.ttd) };
 }
 
 function listTestor_(kegiatanId) {
@@ -510,6 +521,7 @@ function updateTestor_(kegiatanId, id, patch) {
   const i = all.findIndex((x) => x.id === id && x.kegiatanId === kegiatanId);
   if (i < 0) throw fail_('not_found', 'Penugasan testor tidak ditemukan.');
   all[i] = { ...all[i], ...cleanTestor_({ ...all[i], ...patch }) };
+  if ('ttd' in patch) all[i].ttd = patch.ttd ? cleanTtd_(patch.ttd) : '';
   rewrite_(SHEET.testor, TES_COLS, all);
   return all[i];
 }
@@ -529,4 +541,26 @@ function aksesTestor_(req) {
   const t = daftar.find((x) => x.id === String(req.testorId || ''));
   if (!t) throw fail_('forbidden', 'Pilih nama testor Anda dulu. Bila nama Anda tidak ada, penugasan mungkin sudah diubah admin.');
   return { allowed: POS_FIELDS[t.pos] || [], label: t.nama, pos: t.pos, testorId: t.id };
+}
+
+/* ---------------- tanda tangan testor ---------------- */
+
+function cleanTtd_(ttd) {
+  const v = String(ttd || '');
+  if (v.indexOf(TTD_PREFIX) !== 0 || v.length > TTD_MAX || !/^[A-Za-z0-9+/=]+$/.test(v.slice(TTD_PREFIX.length))) {
+    throw fail_('invalid', 'Tanda tangan tidak valid atau terlalu besar. Coba ulangi tanda tangan.');
+  }
+  return v;
+}
+
+/** Testor menyimpan TTD-nya sekali untuk kegiatan ini; hanya admin yang bisa menimpa atau menghapusnya. */
+function simpanTtd_(kegiatanId, testorId, ttd, role) {
+  const v = cleanTtd_(ttd);
+  const all = readRows_(SHEET.testor, TES_COLS);
+  const i = all.findIndex((x) => x.id === String(testorId || '') && x.kegiatanId === kegiatanId);
+  if (i < 0) throw fail_('not_found', 'Penugasan testor tidak ditemukan.');
+  if (all[i].ttd && role !== 'admin') throw fail_('forbidden', 'Tanda tangan sudah tersimpan. Minta admin menghapusnya bila perlu diulang.');
+  all[i] = { ...all[i], ttd: v };
+  rewrite_(SHEET.testor, TES_COLS, all);
+  return publicTestor_(all[i]);
 }

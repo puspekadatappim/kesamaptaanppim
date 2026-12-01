@@ -188,3 +188,42 @@ test('setup() bisa dijalankan ulang dan menambah sheet baru tanpa merusak data l
   assert.equal(admin('peserta.list', { kegiatanId: keg.id }).data.peserta.length, before);
   assert.ok(g.ss.getSheetByName('Log') && g.ss.getSheetByName('Testor'));
 });
+
+const TTD = 'data:image/png;base64,' + 'iVBORw0KGgo'.repeat(40);
+
+test('testor menyimpan TTD sekali per kegiatan; perangkat lain hanya tahu ada/tidaknya', () => {
+  const { g, admin, keg } = siapTestor();
+  const [budi] = admin('testor.add', { kegiatanId: keg.id, rows: [{ nama: 'Budi Santoso', pos: 'A' }] }).data.added;
+  assert.equal(g.post({ action: 'login', pin: keg.pinTestor }).data.testor[0].adaTtd, false);
+  const simpan = (ttd) => g.post({ action: 'testor.ttd', pin: keg.pinTestor, kegiatanId: keg.id, testorId: budi.id, ttd });
+  assert.equal(simpan('bukan gambar').code, 'invalid');
+  assert.equal(simpan('data:image/png;base64,' + 'A'.repeat(60000)).code, 'invalid', 'TTD terlalu besar ditolak');
+  assert.equal(simpan(TTD).ok, true);
+  const t = g.post({ action: 'login', pin: keg.pinTestor }).data.testor[0];
+  assert.equal(t.adaTtd, true);
+  assert.equal(t.ttd, undefined, 'gambar TTD tidak dikirim ke perangkat testor');
+  assert.equal(simpan(TTD).code, 'forbidden', 'TTD yang sudah ada tidak bisa ditimpa testor');
+  assert.equal(admin('testor.list', { kegiatanId: keg.id }).data[0].ttd, TTD);
+  admin('testor.update', { kegiatanId: keg.id, id: budi.id, patch: { ttd: '' } });
+  assert.equal(g.post({ action: 'login', pin: keg.pinTestor }).data.testor[0].adaTtd, false, 'admin bisa mereset TTD');
+});
+
+test('input testor mencatat testor pos tersebut pada peserta (untuk TTD di lembar)', () => {
+  const { g, admin, keg, ids } = siapTestor();
+  const [budi, sri] = admin('testor.add', { kegiatanId: keg.id, rows: [{ nama: 'Budi Santoso', pos: 'A' }, { nama: 'Sri Wahyuni', pos: 'B1' }] }).data.added;
+  const upd = (testorId, patch) => g.post({ action: 'peserta.update', pin: keg.pinTestor, kegiatanId: keg.id, id: ids[0], testorId, patch });
+  upd(budi.id, { lariPutaran: 5 });
+  const p = upd(sri.id, { pushUp: 30 }).data.peserta;
+  assert.equal(p.olehA, budi.id);
+  assert.equal(p.olehB1, sri.id);
+  assert.equal(p.olehB2, '');
+});
+
+test('setup menambah judul kolom baru pada sheet lama tanpa mengubah data', () => {
+  const { g, admin, keg } = siapTestor();
+  const sh = g.ss.getSheetByName('Peserta');
+  sh.getRange(1, 23, 1, 4).setValues([['', '', '', '']]);
+  g.ctx.setup();
+  assert.deepEqual(sh.getRange(1, 23, 1, 4).getValues()[0], ['olehA', 'olehB1', 'olehB2', 'olehB3']);
+  assert.equal(admin('peserta.list', { kegiatanId: keg.id }).data.peserta.length, 2);
+});

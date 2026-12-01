@@ -323,7 +323,13 @@ function sheetHtml(p) {
   const jarak = h.meter === null ? '' : `${fmt(h.meter)} <small>(${fmt(p.lariPutaran)} × 600 + ${fmt(p.lariLebih || 0)})</small>`;
   const jk = p.jk === 'P' ? '<s>LAKI – LAKI</s> / PEREMPUAN' : 'LAKI – LAKI / <s>PEREMPUAN</s>';
   const idRow = (k, v) => `<tr><td>${k}</td><td>: ${v || DOTS}</td></tr>`;
-  const bRow = (no, label, v, satuan, n, d = 0) => `<tr><td>${no}</td><td class="l"><i>${label}</i></td><td class="r">${val(v, d)} ${satuan}</td>${nv(n)}<td></td><td></td><td>${ket(n)}</td></tr>`;
+  const sel = (pos) => {
+    const t = S.tugas.find((x) => x.id === p['oleh' + pos]);
+    if (!t) return '<td></td>';
+    const img = /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(t.ttd || '') ? `<img class="ttdimg" src="${t.ttd}" alt="TTD ${esc(t.nama)}">` : '';
+    return `<td>${img}<div class="ttdnm">${esc(t.nama)}</div></td>`;
+  };
+  const bRow = (no, label, v, satuan, n, pos, d = 0) => `<tr><td>${no}</td><td class="l"><i>${label}</i></td><td class="r">${val(v, d)} ${satuan}</td>${nv(n)}<td></td>${sel(pos)}<td>${ket(n)}</td></tr>`;
   const head = (c) => `<tr><th style="width:5%">NO</th><th style="width:21%">KEGIATAN</th><th style="width:19%">${c}</th><th style="width:9%">NILAI</th><th style="width:15%">TTD PESERTA</th><th style="width:19%">TTD/NAMA SELEKSIOR</th><th>KET</th></tr>`;
   return `<div class="sheet">
     <img class="kopimg" src="${assetUrl('assets/kop.png')}" alt="Kop Politeknik Perkeretaapian Indonesia Madiun">
@@ -331,10 +337,10 @@ function sheetHtml(p) {
     <table class="idt">${idRow('WARNA NO. DADA', esc((p.warna || '').toUpperCase()))}${idRow('NOMOR DADA', esc(p.noDada))}${idRow('NO. FORMULIR', esc(p.noFormulir))}${idRow('NAMA', esc(p.nama))}${idRow('NIT / PRODI', esc([p.nit, p.prodi].filter(Boolean).join(' / ')))}${idRow('JENIS KELAMIN', jk + ' <b><i>(Coret Yang Tidak Perlu)</i></b>')}${idRow('TANGGAL UJIAN', esc(tglPanjang(m.tanggal)))}</table>
     <h4>PENGUKURAN TES KESAMAPTAAN "A"</h4>
     <table class="hs">${head('JARAK CAPAI<br><small>(PUTARAN + KELEBIHAN JARAK)</small>')}
-      <tr><td>1</td><td class="l">LARI ( 12 MENIT )</td><td class="r">${jarak} Meter</td>${nv(h.nA)}<td></td><td></td><td>${ket(h.nA)}</td></tr></table>
+      <tr><td>1</td><td class="l">LARI ( 12 MENIT )</td><td class="r">${jarak} Meter</td>${nv(h.nA)}<td></td>${sel('A')}<td>${ket(h.nA)}</td></tr></table>
     <h4>PENGUKURAN TES KESAMAPTAAN "B"</h4>
     <table class="hs">${head('JUMLAH')}
-      ${bRow(1, 'SIT-UP 1 MENIT', p.sitUp, 'Kali', h.nSit)}${bRow(2, 'PUSH-UP 1 MENIT', p.pushUp, 'Kali', h.nPush)}${bRow(3, 'SHUTTLE-RUN<br><b>* 3 KALI PUTARAN</b>', p.shuttle, 'Detik', h.nShuttle, 2)}</table>
+      ${bRow(1, 'SIT-UP 1 MENIT', p.sitUp, 'Kali', h.nSit, 'B2')}${bRow(2, 'PUSH-UP 1 MENIT', p.pushUp, 'Kali', h.nPush, 'B1')}${bRow(3, 'SHUTTLE-RUN<br><b>* 3 KALI PUTARAN</b>', p.shuttle, 'Detik', h.nShuttle, 'B3', 2)}</table>
     <div class="sumr">Nilai B (rata-rata): <b>${val(h.rataB, 2) || '–'}</b> · NKA: <b>${val(h.nka, 2) || '–'}</b> · Huruf: <b>${esc(h.huruf || '–')}</b>${h.angka === null ? '' : ` (${fmt(h.angka, 2)})`} · Keterangan: <b>${esc(h.keterangan)}</b></div>
     <div class="ttd">${esc((m.kota || 'Madiun').toUpperCase())}, ${esc(tglPanjang(m.tanggal).toUpperCase() || DOTS)}<br>KOORDINATOR TES KESAMAPTAAN<div class="sp"></div>${esc(m.koordinator || DOTS)}<br>NIP. ${esc(m.nip || DOTS)}</div>
     <img class="footimg" src="${assetUrl('assets/footer.png')}" alt="PPI Madiun bebas dari gratifikasi">
@@ -346,8 +352,9 @@ function renderLembar() {
   const rows = filtered(false);
   box.innerHTML = rows.map((p) => `<div>${sheetHtml(p)}<div class="row" style="margin-top:8px"><button type="button" data-sheet="${esc(p.id)}">Cetak lembar ini</button></div></div>`).join('') || '<p class="note">Tidak ada peserta yang cocok dengan filter.</p>';
 }
-function printSheets(rows) {
+async function printSheets(rows) {
   if (!rows.length) return;
+  await loadTugas(true);
   const css = [...document.styleSheets].flatMap((s) => { try { return [...s.cssRules].map((r) => r.cssText); } catch { return []; } }).filter((t) => t.startsWith('.sheet')).join('\n');
   const doc = `<!doctype html><html lang="id"><head><meta charset="utf-8"><title>Lembar Tes Kesamaptaan</title><style>
     @page{size:A4;margin:12mm 14mm}body{margin:0;background:#fff}table{border-collapse:collapse}
@@ -811,15 +818,15 @@ async function loadPegawai() {
   try { S.pegawai = await Api.call('pegawai.list', { pin: pin() }); }
   catch (e) { $('#pg-info').textContent = 'Daftar pegawai tidak dapat dimuat: ' + e.message; }
 }
-async function loadTugas() {
-  if (!isAdmin() || noKegiatan() || S.tugasKid === S.kid) return;
+async function loadTugas(paksa) {
+  if (!isAdmin() || noKegiatan() || (!paksa && S.tugasKid === S.kid)) return false;
   const kid = S.kid;
-  try { S.tugas = await Api.call('testor.list', { pin: pin(), kegiatanId: kid }); S.tugasKid = kid; }
-  catch (e) { showError(e); }
+  try { S.tugas = await Api.call('testor.list', { pin: pin(), kegiatanId: kid }); S.tugasKid = kid; return true; }
+  catch (e) { showError(e); return false; }
 }
 function renderTestorTab() {
   drawTestor();
-  Promise.all([loadPegawai(), loadTugas()]).then(drawTestor);
+  Promise.all([loadPegawai(), loadTugas(true)]).then(drawTestor);
 }
 const posChip = (pos) => `<span class="chip pos-chip">${esc(POS[pos] ? POS[pos].label : pos)}</span>`;
 function drawTestor() {
@@ -845,6 +852,7 @@ function drawTestor() {
     const list = S.tugas.filter((t) => t.pos === kode).sort((a, b) => natural(a.warna, b.warna) || natural(a.nama, b.nama));
     return `<div class="ts-pos"><h4>${esc(info.label)} <span class="note">${list.length} testor</span></h4>` +
       (list.length ? list.map((t) => `<div class="ts-row" data-tid="${esc(t.id)}"><span class="name">${esc(t.nama)}</span>
+        ${t.ttd ? `<img class="ttd-mini" src="${/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(t.ttd) ? t.ttd : ''}" alt="TTD ${esc(t.nama)}"><button type="button" data-reset-ttd>Reset TTD</button>` : '<span class="note" style="margin:0">belum TTD</span>'}
         <select data-warna aria-label="Warna kelompok ${esc(t.nama)}">${warnaOpt(t.warna)}</select>
         <button type="button" class="danger" data-del>Hapus</button></div>`).join('') : '<p class="note" style="margin:0">Belum ada testor.</p>') + '</div>';
   }).join('');
@@ -871,6 +879,17 @@ async function onTugasChange(e) {
   drawTestor();
 }
 async function onTugasClick(e) {
+  const r = e.target.closest('button[data-reset-ttd]');
+  if (r) {
+    const id = r.closest('[data-tid]').dataset.tid;
+    r.disabled = true;
+    try {
+      const t = await Api.call('testor.update', { pin: pin(), kegiatanId: S.kid, id, patch: { ttd: '' } });
+      S.tugas = S.tugas.map((x) => (x.id === id ? t : x));
+    } catch (err) { showError(err); }
+    drawTestor();
+    return;
+  }
   const b = e.target.closest('button[data-del]');
   if (!b) return;
   if (b.dataset.armed !== '1') {
@@ -909,6 +928,92 @@ function onPilih(e) {
   S.me = S.testors.find((t) => t.id === b.dataset.tid) || null;
   if (!S.me) return;
   store.set(SESSION_KEY, JSON.stringify({ pin: S.session.pin, testorId: S.me.id }));
+  lanjutTestor();
+}
+function lanjutTestor() {
+  if (S.me && !S.me.adaTtd) showTtd();
+  else masuk(S.loginRes);
+}
+
+/* ---------- tanda tangan testor ---------- */
+const TTD_W = 360;
+const TTD_H = 144;
+const TTD_MAX_CHARS = 44000;
+const pad = { ctx: null, drawing: false, kosong: true };
+function showTtd() {
+  clearInterval(S.pollTimer);
+  $('#v-login').hidden = true;
+  $('#v-pilih').hidden = true;
+  $('#v-ttd').hidden = false;
+  $('#ttd-who').textContent = `${S.me.nama} · ${POS[S.me.pos].label}. Tanda tangan sekali untuk kegiatan ini; TTD ditempel pada lembar peserta di kolom seleksior.`;
+  $('#ttd-msg').textContent = '';
+  siapkanPad();
+}
+function siapkanPad() {
+  const c = $('#ttd-canvas');
+  const r = c.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  c.width = Math.round(r.width * dpr);
+  c.height = Math.round(r.height * dpr);
+  pad.ctx = c.getContext('2d');
+  pad.ctx.lineWidth = 2.6 * dpr;
+  pad.ctx.lineCap = 'round';
+  pad.ctx.lineJoin = 'round';
+  pad.ctx.strokeStyle = '#111';
+  pad.kosong = true;
+  $('#ttd-save').disabled = true;
+}
+function titik(e) {
+  const c = $('#ttd-canvas');
+  const r = c.getBoundingClientRect();
+  return [(e.clientX - r.left) * (c.width / r.width), (e.clientY - r.top) * (c.height / r.height)];
+}
+function padDown(e) {
+  e.preventDefault();
+  $('#ttd-canvas').setPointerCapture(e.pointerId);
+  pad.drawing = true;
+  const [x, y] = titik(e);
+  pad.ctx.beginPath();
+  pad.ctx.moveTo(x, y);
+  pad.ctx.lineTo(x + 0.1, y + 0.1);
+  pad.ctx.stroke();
+}
+function padMove(e) {
+  if (!pad.drawing) return;
+  e.preventDefault();
+  const [x, y] = titik(e);
+  pad.ctx.lineTo(x, y);
+  pad.ctx.stroke();
+  if (pad.kosong) { pad.kosong = false; $('#ttd-save').disabled = false; }
+}
+function padUp() { pad.drawing = false; }
+/** Ekspor TTD sebagai PNG kecil berlatar transparan; diperkecil bila melebihi batas sel Sheets. */
+function eksporTtd() {
+  const src = $('#ttd-canvas');
+  for (const skala of [1, 0.75, 0.5]) {
+    const out = document.createElement('canvas');
+    out.width = Math.round(TTD_W * skala);
+    out.height = Math.round(TTD_H * skala);
+    out.getContext('2d').drawImage(src, 0, 0, out.width, out.height);
+    const url = out.toDataURL('image/png');
+    if (url.length <= TTD_MAX_CHARS) return url;
+  }
+  return null;
+}
+async function onTtdSave() {
+  const ttd = eksporTtd();
+  if (!ttd) { $('#ttd-msg').textContent = 'Tanda tangan terlalu rumit. Tekan Ulangi dan buat lebih sederhana.'; return; }
+  const btn = $('#ttd-save');
+  btn.disabled = true;
+  $('#ttd-msg').textContent = 'Menyimpan…';
+  try {
+    await Api.call('testor.ttd', { pin: pin(), kegiatanId: S.loginRes.kegiatanId, testorId: S.me.id, ttd });
+    S.me = { ...S.me, adaTtd: true };
+  } catch (err) {
+    if (err.code !== 'forbidden') { $('#ttd-msg').textContent = err.message; btn.disabled = false; return; }
+    S.me = { ...S.me, adaTtd: true };
+  }
+  $('#v-ttd').hidden = true;
   masuk(S.loginRes);
 }
 
@@ -933,7 +1038,7 @@ function renderTab() {
   if (S.tab === 'rekap') renderRekap();
   if (S.tab === 'garjas-a') renderCards('#cards-a', cardA, 'a', headA);
   if (S.tab === 'garjas-b') renderCards('#cards-b', cardB, 'b', headB);
-  if (S.tab === 'lembar') renderLembar();
+  if (S.tab === 'lembar') { renderLembar(); loadTugas(true).then((baru) => { if (baru && S.tab === 'lembar') renderLembar(); }); }
   if (S.tab === 'peserta') { renderPesertaList(); loadMaster().then(renderMaster); }
   if (S.tab === 'testor') renderTestorTab();
 }
@@ -947,6 +1052,7 @@ function route() {
 function showApp() {
   $('#v-login').hidden = true;
   $('#v-pilih').hidden = true;
+  $('#v-ttd').hidden = true;
   $('#nav').hidden = false;
   $('#who-bar').hidden = false;
   document.body.classList.toggle('role-testor', !isAdmin());
@@ -978,12 +1084,13 @@ async function login(pinValue, savedTestorId) {
   S.me = S.testors.find((t) => t.id === savedTestorId) || null;
   store.set(SESSION_KEY, JSON.stringify({ pin: pinValue, testorId: S.me ? S.me.id : '' }));
   if (res.role === 'testor' && S.testors.length && !S.me) { showPilih(); return; }
+  if (S.me) { lanjutTestor(); return; }
   masuk(res);
 }
 function showLogin(msg) {
   clearInterval(S.pollTimer);
   $$('[data-view]').forEach((v) => { v.hidden = true; });
-  $('#nav').hidden = true; $('#kbar').hidden = true; $('#filters').hidden = true; $('#who-bar').hidden = true; $('#v-pilih').hidden = true;
+  $('#nav').hidden = true; $('#kbar').hidden = true; $('#filters').hidden = true; $('#who-bar').hidden = true; $('#v-pilih').hidden = true; $('#v-ttd').hidden = true;
   $('#v-login').hidden = false;
   $('#login-msg').textContent = msg || '';
   $('#login-pin').value = '';
@@ -1035,6 +1142,14 @@ function bindUi() {
   $('#pilih-list').addEventListener('click', onPilih);
   $('#pilih-q').addEventListener('input', drawPilih);
   $('#pilih-batal').addEventListener('click', logout);
+  const kanvas = $('#ttd-canvas');
+  kanvas.addEventListener('pointerdown', padDown);
+  kanvas.addEventListener('pointermove', padMove);
+  kanvas.addEventListener('pointerup', padUp);
+  kanvas.addEventListener('pointercancel', padUp);
+  $('#ttd-clear').addEventListener('click', siapkanPad);
+  $('#ttd-save').addEventListener('click', onTtdSave);
+  $('#ttd-back').addEventListener('click', () => { S.me = null; store.set(SESSION_KEY, JSON.stringify({ pin: S.session.pin, testorId: '' })); $('#v-ttd').hidden = true; showPilih(); });
   $('#pg-pos').innerHTML = Object.entries(POS).map(([k, v]) => `<option value="${k}">${esc(v.label)}</option>`).join('');
   $('#pg-pos').addEventListener('change', drawTestor);
   $('#pg-q').addEventListener('input', drawTestor);

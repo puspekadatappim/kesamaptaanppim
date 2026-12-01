@@ -91,6 +91,13 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
     await page.fill('#login-pin', pinTestor); await page.click('#login-go');
     await page.waitForSelector('#v-pilih:not([hidden])');
     await page.click(`#pilih-list button:has-text("${nama}")`);
+    await page.waitForSelector('#v-ttd:not([hidden])');
+    const box = await page.locator('#ttd-canvas').boundingBox();
+    await page.mouse.move(box.x + 40, box.y + 140);
+    await page.mouse.down();
+    for (let i = 1; i <= 12; i++) await page.mouse.move(box.x + 40 + i * 22, box.y + 140 - Math.sin(i / 2) * 60);
+    await page.mouse.up();
+    await page.click('#ttd-save');
     await page.waitForSelector('#nav:not([hidden])');
     return page;
   }
@@ -154,6 +161,13 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
   const a0 = pg.locator('#cards-b .card').first();
   await a0.locator('[data-f=sitUp]').fill('36'); await a0.locator('[data-f=shuttle]').fill('18,4');
   await pg.waitForFunction(() => document.querySelector('#sync').textContent === 'Tersimpan', null, { timeout: 8000 });
+  const ttdSheet = g.ss.getSheetByName('Testor');
+  console.log('TTD tersimpan di sheet Testor:', ttdSheet.getRange(2, 8, ttdSheet.getLastRow() - 1, 1).getValues().map((r) => String(r[0]).slice(0, 22) + '… ' + String(r[0]).length + ' karakter').join(' | '));
+  await pg.evaluate(() => { location.hash = 'lembar'; });
+  await pg.waitForSelector('.sheet');
+  await pg.waitForFunction(() => document.querySelectorAll('.sheet')[0].querySelectorAll('.ttdimg').length >= 2, null, { timeout: 8000 });
+  console.log('lembar peserta 1, seleksior:', await pg.$$eval('.sheet:first-child .ttdnm', (n) => n.map((x) => x.textContent).join(', ')), '| gambar TTD:', await pg.locator('.sheet').first().locator('.ttdimg').count());
+  await pg.locator('.sheet').first().screenshot({ path: process.argv[2] + '/e2e-lembar-ttd.png' });
 
   const tv = await b.newContext({ viewport: { width: 1920, height: 1080 } });
   await wire(tv, g, errs);

@@ -282,3 +282,11 @@ body.role-testor .admin-only{display:none!important}
   body.role-testor[data-tab^="garjas"] h1{display:none}
   body.role-testor[data-tab^="garjas"] #who{display:inline;font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:62vw}
 }
+
+/* Tanda tangan testor */
+.ttd-pad{position:relative;height:220px;border:2px dashed var(--line);border-radius:12px;background:#fff;touch-action:none;margin-top:8px}
+.ttd-pad canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
+.ttd-line{position:absolute;left:8%;right:8%;bottom:44px;border-top:1.5px solid #9aa0a6;padding-top:4px;font-size:12px;color:#7a7f86;text-align:center;pointer-events:none}
+.ttd-mini{height:30px;width:auto;background:#fff;border:1px solid var(--line);border-radius:4px}
+.sheet .ttdimg{display:block;height:30px;max-width:100%;margin:0 auto}
+.sheet .ttdnm{font-size:9px;line-height:1.1}

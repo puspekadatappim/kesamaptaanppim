@@ -48,7 +48,9 @@ Data pribadi taruna **tidak** disimpan di repo ini; semuanya ada di Google Sheet
 1. Admin membuat kegiatan, memilih peserta (per tingkat/prodi), membagi nomor dada.
 2. Di tab **Testor**, admin menugaskan pegawai ke tiap pos (opsional: warna kelompok untuk Garjas A).
 3. Admin membagikan **PIN kegiatan** ke petugas. Testor masuk, memilih namanya, dan hanya bisa mengisi posnya;
-   server menolak input di luar pos. Setiap input tercatat di sheet **Log** (waktu, testor, pos, peserta, perubahan).
+   server menolak input di luar pos. Setelah memilih nama, testor membubuhkan **tanda tangan** sekali untuk kegiatan itu;
+   TTD dan nama testor yang mengisi tiap pos otomatis tampil di kolom *TTD/NAMA SELEKSIOR* pada lembar peserta
+   (admin bisa *Reset TTD* di tab Testor). Setiap input tercatat di sheet **Log** (waktu, testor, pos, peserta, perubahan).
    Mengganti PIN di akhir kegiatan menonaktifkan PIN lama. Kegiatan tanpa penugasan testor tetap bisa diisi dengan PIN saja.
 4. Buka **link layar TV** di browser TV/laptop → tombol *Layar penuh*.
 5. Testor mencatat di HP (Garjas A: putaran + kelebihan jarak; Garjas B: pilih pos).

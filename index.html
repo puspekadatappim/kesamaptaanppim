@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="app-version" content="202612011421">
+<meta name="app-version" content="202612011425">
 <title>Tes Kesamaptaan PPI Madiun</title>
 <link rel="icon" href="assets/logo.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=202612011421">
+<link rel="stylesheet" href="styles.css?v=202612011425">
 </head>
 <body>
 <header class="top gut">
@@ -53,6 +53,14 @@
     <label class="pilih-cari">Cari nama<input type="search" id="pilih-q" placeholder="Ketik nama"></label>
     <div id="pilih-list"></div>
     <button type="button" id="pilih-batal">Ganti PIN</button>
+  </section>
+
+  <section class="pilih" id="v-ttd" hidden>
+    <h2>Tanda tangan</h2>
+    <p class="note" id="ttd-who">Tanda tangan sekali untuk kegiatan ini. TTD akan ditempel pada lembar peserta di kolom seleksior.</p>
+    <div class="ttd-pad"><canvas id="ttd-canvas" aria-label="Area tanda tangan: gores dengan jari"></canvas><span class="ttd-line">Tanda tangan di atas garis</span></div>
+    <div class="row"><button type="button" id="ttd-clear">Ulangi</button><button type="button" class="primary" id="ttd-save" disabled>Simpan tanda tangan</button><span class="note" id="ttd-msg" style="margin:0"></span></div>
+    <button type="button" id="ttd-back" style="margin-top:14px">Bukan saya</button>
   </section>
 
   <div class="kbar" id="kbar" hidden>
@@ -242,9 +250,9 @@
   </section>
 </div></main>
 
-<script src="config.js?v=202612011421"></script>
-<script src="api.js?v=202612011421"></script>
-<script src="scoring.js?v=202612011421"></script>
-<script src="app.js?v=202612011421"></script>
+<script src="config.js?v=202612011425"></script>
+<script src="api.js?v=202612011425"></script>
+<script src="scoring.js?v=202612011425"></script>
+<script src="app.js?v=202612011425"></script>
 </body>
 </html>
