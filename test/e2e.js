@@ -188,9 +188,8 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
   const ttdSheet = g.ss.getSheetByName('Testor');
   console.log('TTD tersimpan di sheet Testor:', ttdSheet.getRange(2, 8, ttdSheet.getLastRow() - 1, 1).getValues().map((r) => String(r[0]).slice(0, 22) + '… ' + String(r[0]).length + ' karakter').join(' | '));
   await pg.evaluate(() => { location.hash = 'lembar'; });
-  await pg.waitForSelector('.sheet');
-  await pg.waitForFunction(() => document.querySelectorAll('.sheet')[0].querySelectorAll('.ttdimg').length >= 2, null, { timeout: 8000 });
-  console.log('lembar peserta 1, seleksior:', await pg.$$eval('.sheet:first-child .ttdnm', (n) => n.map((x) => x.textContent).join(', ')), '| gambar TTD:', await pg.locator('.sheet').first().locator('.ttdimg').count());
+  await pg.waitForSelector('#lb-gerbang button[data-selesai]');
+  console.log('lembar sebelum selesai:', await pg.locator('.sheet').count(), 'lembar |', (await pg.textContent('#lb-gerbang h3')), '|', await pg.textContent('#lb-gerbang p.note:last-of-type'), '| tombol cetak tampak?', await pg.isVisible('#lb-arsip'));
 
   // Pos TTD Peserta: Agus meminta TTD peserta pertama setelah shuttle run.
   const ap = await masukTestor('Agus Salim', 0);
@@ -212,6 +211,10 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
 
   await pg.evaluate(() => { location.hash = 'rekap'; });
   await pg.evaluate(() => { location.hash = 'lembar'; });
+  await pg.click('#lb-gerbang button[data-selesai="1"]');
+  await pg.click('#lb-gerbang button[data-selesai="1"]');
+  await pg.waitForSelector('.sheet');
+  console.log('setelah selesai:', await pg.textContent('#lb-gerbang h3'), '|', await pg.locator('.sheet').count(), 'lembar');
   await pg.waitForFunction(() => document.querySelectorAll('.sheet')[0].querySelectorAll('.ttdimg').length >= 4, null, { timeout: 8000 });
   console.log('lembar peserta 1 dengan TTD peserta, jumlah gambar TTD:', await pg.locator('.sheet').first().locator('.ttdimg').count());
   await pg.locator('.sheet').first().screenshot({ path: process.argv[2] + '/e2e-lembar-ttd.png' });
@@ -223,6 +226,9 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
   const pdf = await arsipPage.pdf({ format: 'A4', preferCSSPageSize: true });
   console.log('arsip jadi PDF:', (pdf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length, 'halaman');
   console.log('footer:', await pg.textContent('.app-foot'));
+  await tp.locator('#cards-a .card').nth(2).locator('[data-f=lariLebih]').fill('100');
+  await tp.waitForFunction(() => /selesai/.test(document.querySelector('#banner').textContent), null, { timeout: 8000 });
+  console.log('Budi mengisi setelah selesai:', await tp.textContent('#banner'), '| input terkunci:', await tp.locator('#cards-a input:disabled').count(), 'dari', await tp.locator('#cards-a input').count());
 
   const tv = await b.newContext({ viewport: { width: 1920, height: 1080 } });
   await wire(tv, g, errs);

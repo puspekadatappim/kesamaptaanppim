@@ -17,7 +17,8 @@
  */
 
 const SHEET = { kegiatan: 'Kegiatan', peserta: 'Peserta', taruna: 'Taruna', pegawai: 'Pegawai', testor: 'Testor', log: 'Log', ttdPeserta: 'TtdPeserta' };
-const KEG_COLS = ['id', 'periode', 'tanggal', 'kota', 'koordinator', 'nip', 'maxNo', 'pinTestor', 'kodeLayar', 'createdAt', 'updatedAt'];
+// 'selesai': waktu admin menyatakan kegiatan selesai (input testor dikunci, lembar dibuat). Kolom baru selalu di akhir.
+const KEG_COLS = ['id', 'periode', 'tanggal', 'kota', 'koordinator', 'nip', 'maxNo', 'pinTestor', 'kodeLayar', 'createdAt', 'updatedAt', 'selesai'];
 const PES_COLS = ['id', 'kegiatanId', 'nit', 'nama', 'jk', 'prodi', 'angkatan', 'tingkat', 'gelombang', 'warna', 'noDada', 'noFormulir',
   'usia', 'tensi', 'izin', 'lariPutaran', 'lariLebih', 'pushUp', 'sitUp', 'shuttle', 'createdAt', 'updatedAt',
   // Testor yang terakhir mengisi tiap pos (untuk TTD di lembar peserta). Kolom baru selalu ditambahkan di akhir.
@@ -28,7 +29,7 @@ const NAMA_TESTOR_HARI = 90; // nama testor dari kegiatan yang dibuat dalam 90 h
 const NUM_FIELDS = {
   lariPutaran: [0, 12, true], lariLebih: [0, 599, true], pushUp: [0, 150, true], sitUp: [0, 150, true],
   shuttle: [5, 60, false], usia: [0, 99, true], tingkat: [0, 9, true], maxNo: [10, 990, true],
-  createdAt: [0, 1e14, true], updatedAt: [0, 1e14, true],
+  createdAt: [0, 1e14, true], updatedAt: [0, 1e14, true], selesai: [0, 1e14, true],
 };
 const KEG_EDITABLE = ['periode', 'tanggal', 'kota', 'koordinator', 'nip', 'maxNo'];
 const PES_EDITABLE_ADMIN = ['nit', 'nama', 'jk', 'prodi', 'angkatan', 'tingkat', 'gelombang', 'warna', 'noDada', 'noFormulir',
@@ -137,6 +138,7 @@ const ROUTES = {
   'peserta.add': (req) => { needAdmin_(req); return withLock_(() => addPeserta_(req.kegiatanId, req.rows || [])); },
   'peserta.update': (req) => {
     const who = needAccess_(req, req.kegiatanId);
+    if (who.role !== 'admin') cekTerbuka_(req.kegiatanId);
     const akses = who.role === 'admin' ? AKSES_ADMIN : aksesTestor_(req);
     return withLock_(() => updatePeserta_(req.kegiatanId, [{ id: req.id, patch: req.patch }], akses))[0];
   },
@@ -150,7 +152,8 @@ const ROUTES = {
   'testor.nama': () => namaTestor_(),
   'testor.cek': (req) => cekTestor_(req),
   'testor.masuk': (req) => withLock_(() => masukTestor_(req)),
-  'peserta.ttdSimpan': (req) => { const who = needAccess_(req, req.kegiatanId); return withLock_(() => simpanTtdPeserta_(req, who)); },
+  'peserta.ttdSimpan': (req) => { const who = needAccess_(req, req.kegiatanId); if (who.role !== 'admin') cekTerbuka_(req.kegiatanId); return withLock_(() => simpanTtdPeserta_(req, who)); },
+  'kegiatan.selesai': (req) => { needAdmin_(req); return withLock_(() => setSelesai_(req.kegiatanId, Boolean(req.selesai))); },
   'peserta.ttdAmbil': (req) => { needAdmin_(req); return ambilTtdPeserta_(req.kegiatanId); },
   'peserta.delete': (req) => { needAdmin_(req); return withLock_(() => deletePeserta_(req.kegiatanId, req.ids || [])); },
 };
@@ -286,7 +289,7 @@ function now_() {
 /* ---------------- kegiatan ---------------- */
 
 function publicKegiatan_(k) {
-  return { id: k.id, periode: k.periode, tanggal: k.tanggal, kota: k.kota, koordinator: k.koordinator, nip: k.nip, maxNo: k.maxNo };
+  return { id: k.id, periode: k.periode, tanggal: k.tanggal, kota: k.kota, koordinator: k.koordinator, nip: k.nip, maxNo: k.maxNo, selesai: k.selesai };
 }
 
 function listKegiatan_() {
@@ -675,4 +678,21 @@ function simpanTtdPeserta_(req, who) {
 function ambilTtdPeserta_(kegiatanId) {
   sheetOrCreate_(SHEET.ttdPeserta, TTP_COLS);
   return readRows_(SHEET.ttdPeserta, TTP_COLS).filter((r) => r.kegiatanId === kegiatanId).map((r) => ({ pesertaId: r.pesertaId, ttd: r.ttd }));
+}
+
+/* ---------------- kegiatan selesai ---------------- */
+
+function cekTerbuka_(kegiatanId) {
+  const k = readRows_(SHEET.kegiatan, KEG_COLS).find((x) => x.id === kegiatanId);
+  if (k && k.selesai) throw fail_('selesai', 'Kegiatan sudah dinyatakan selesai oleh admin. Input dikunci.');
+}
+
+function setSelesai_(kegiatanId, selesai) {
+  const all = readRows_(SHEET.kegiatan, KEG_COLS);
+  const i = all.findIndex((k) => k.id === kegiatanId);
+  if (i < 0) throw fail_('not_found', 'Kegiatan tidak ditemukan.');
+  all[i] = { ...all[i], selesai: selesai ? now_() : null, updatedAt: now_() };
+  rewrite_(SHEET.kegiatan, KEG_COLS, all);
+  bumpVersion_(kegiatanId);
+  return all[i];
 }

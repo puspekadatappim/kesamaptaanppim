@@ -295,3 +295,20 @@ test('pos TTD Peserta menyimpan TTD peserta; data polling tetap ringan', () => {
   admin('peserta.delete', { kegiatanId: keg.id, ids: [ids[0]] });
   assert.equal(admin('peserta.ttdAmbil', { kegiatanId: keg.id }).data.length, 0, 'TTD ikut terhapus bersama peserta');
 });
+
+test('kegiatan dinyatakan selesai: input testor dikunci, admin bisa membuka kembali', () => {
+  const { g, admin, keg, ids, budi, agus } = siapMasuk();
+  const updBudi = () => g.post({ action: 'peserta.update', pin: keg.pinTestor, kegiatanId: keg.id, id: ids[0], testorId: budi.id, patch: { lariPutaran: 5 } });
+  const ttdAgus = () => g.post({ action: 'peserta.ttdSimpan', pin: keg.pinTestor, kegiatanId: keg.id, testorId: agus.id, pesertaId: ids[0], ttd: TTD });
+  assert.equal(updBudi().ok, true);
+  assert.equal(g.post({ action: 'kegiatan.selesai', pin: keg.pinTestor, kegiatanId: keg.id, selesai: true }).code, 'forbidden');
+  const sel = admin('kegiatan.selesai', { kegiatanId: keg.id, selesai: true });
+  assert.equal(sel.ok, true, sel.error);
+  assert.ok(sel.data.selesai > 0);
+  assert.equal(g.post({ action: 'login', pin: keg.pinTestor }).data.kegiatan[0].selesai > 0, true, 'testor tahu kegiatan sudah selesai');
+  assert.equal(updBudi().code, 'selesai');
+  assert.equal(ttdAgus().code, 'selesai');
+  assert.equal(admin('peserta.list', { kegiatanId: keg.id }).data.peserta.length, 2, 'data tetap bisa dibaca');
+  assert.equal(admin('kegiatan.selesai', { kegiatanId: keg.id, selesai: false }).data.selesai, null);
+  assert.equal(updBudi().ok, true, 'setelah dibuka kembali testor bisa mengisi');
+});

@@ -57,7 +57,9 @@ Data pribadi taruna **tidak** disimpan di repo ini; semuanya ada di Google Sheet
    Mengganti PIN di akhir kegiatan menonaktifkan PIN lama. Kegiatan tanpa penugasan testor tetap bisa diisi dengan PIN saja.
 4. Buka **link layar TV** di browser TV/laptop → tombol *Layar penuh*.
 5. Testor mencatat di HP (Garjas A: putaran + kelebihan jarak; Garjas B: pilih pos).
-6. Admin mencetak lembar, atau **Export arsip semua peserta** (satu file HTML berisi seluruh lembar dan TTD, bisa dicetak ke PDF), dan per peserta dan mengunduh rekap CSV.
+6. Setelah semua pos selesai, admin menekan **Nyatakan kegiatan selesai** di tab Lembar Peserta: input testor dikunci server dan
+   lembar baru dibuat (selama tes berlangsung lembar tidak dibuat agar aplikasi ringan; admin bisa *Buka kembali* untuk koreksi).
+7. Admin mencetak lembar, atau **Export arsip semua peserta** (satu file HTML berisi seluruh lembar dan TTD, bisa dicetak ke PDF), dan per peserta dan mengunduh rekap CSV.
 
 ## Siapa mengetes siapa
 Setiap nilai yang disimpan testor mencatat id testor per pos (kolom `olehA`, `olehB1`, `olehB2`, `olehB3` di sheet Peserta) dan satu baris di sheet **Log**.

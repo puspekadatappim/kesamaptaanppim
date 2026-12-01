@@ -144,6 +144,11 @@ async function flush(id) {
     S.localAt.set(id, res.peserta.updatedAt || Date.now());
     if (!S.pending.has(id)) S.saved.set(id, 'saved');
   } catch (e) {
+    if (e.code === 'selesai') {
+      S.saved.set(id, 'error');
+      tandaiSelesai();
+      return;
+    }
     S.pending.set(id, { ...patch, ...(S.pending.get(id) || {}) });
     S.saved.set(id, 'error');
     if (e.code === 'network' || e.code === 'busy' || e.code === 'http') {
@@ -277,9 +282,18 @@ function cardB(p) {
 }
 const headB = () => `<div class="cards-head${bFields().length > 1 ? ' multi' : ''}"><span>Peserta</span><span class="hc">${bFields().map((f) => `<span class="h-in">${B_LABEL[f]}</span>`).join('')}</span><span class="h-res"></span></div>`;
 const SAVE_ICON = { saving: ['…', 'Menyimpan'], saved: ['✓', 'Tersimpan'], error: ['!', 'Belum tersimpan, dicoba lagi otomatis'] };
+/** Kegiatan dinyatakan selesai oleh admin: tampilkan pesan dan kunci semua isian di perangkat ini. */
+function tandaiSelesai() {
+  if (!meta().selesai) S.kegiatan.set(S.kid, { ...meta(), selesai: Date.now() });
+  S.pending.clear();
+  showBanner('Kegiatan sudah dinyatakan selesai oleh admin. Input dikunci; nilai yang belum tersimpan tidak masuk. Hubungi admin bila perlu koreksi.');
+  $$('#cards-a input, #cards-b input, #cards-a button, #cards-ttd button').forEach((el) => { el.disabled = true; });
+}
 function patchCard(card) {
   if (!S.peserta.has(card.dataset.id)) return;
   const p = effective(card.dataset.id);
+  const kunci = !isAdmin() && Boolean(meta().selesai);
+  $$('input[data-f], button[data-step]', card).forEach((el) => { el.disabled = kunci; });
   $$('input[data-f]', card).forEach((inp) => { if (inp !== document.activeElement && !inp.classList.contains('bad')) inp.value = fmtIn(p[inp.dataset.f]); });
   const st = S.pending.has(p.id) || S.sending.has(p.id) ? (S.saved.get(p.id) === 'error' ? 'error' : 'saving') : (S.saved.get(p.id) || '');
   const sv = $('[data-sv]', card);
@@ -367,11 +381,51 @@ function sheetHtml(p, o = {}) {
     ${o.arsip ? '<div class="footimg bgimg" role="img" aria-label="PPI Madiun bebas dari gratifikasi"></div>' : `<img class="footimg" src="${assetUrl('assets/footer.png')}" alt="PPI Madiun bebas dari gratifikasi">`}
   </div>`;
 }
+const waktuPanjang = (t) => new Date(t).toLocaleString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+function renderGerbang() {
+  const m = meta();
+  const semuaP = semua();
+  const lengkap = semuaP.filter((p) => G.hitung(p).nka !== null).length;
+  const ttd = semuaP.filter((p) => p.adaTtdPeserta === 'ya').length;
+  const progres = `<p class="note" style="margin:0 0 10px">${semuaP.length} peserta · ${lengkap} nilai lengkap · ${ttd} sudah TTD peserta</p>`;
+  $('#lb-gerbang').innerHTML = m.selesai
+    ? `<h3>Kegiatan selesai</h3><p class="note" style="margin:0 0 6px">Dinyatakan selesai ${esc(waktuPanjang(m.selesai))}. Input testor dikunci; lembar di bawah dibuat dari data akhir.</p>${progres}<button type="button" data-selesai="0">Buka kembali kegiatan</button>`
+    : `<h3>Lembar dibuat setelah kegiatan selesai</h3><p class="note" style="margin:0 0 6px">Selama tes berlangsung lembar belum dibuat agar aplikasi tetap ringan. Setelah semua pos selesai, nyatakan kegiatan selesai: input testor dikunci, lalu lembar seluruh peserta bisa dicetak dan diekspor.</p>${progres}<button type="button" class="primary" data-selesai="1">Nyatakan kegiatan selesai</button>`;
+}
 function renderLembar() {
   const box = $('#lembar-list');
-  if (noKegiatan() || !S.peserta.size) { box.innerHTML = loadingOr(emptyState()); return; }
+  const selesai = Boolean(meta().selesai);
+  $('#lb-aksi').hidden = !selesai;
+  $('#lb-ket').hidden = !selesai;
+  if (noKegiatan() || !S.peserta.size) { $('#lb-gerbang').hidden = true; box.innerHTML = loadingOr(emptyState()); S.keys.lb = ''; return; }
+  $('#lb-gerbang').hidden = false;
+  renderGerbang();
+  if (!selesai) { box.innerHTML = ''; S.keys.lb = ''; return; }
   const rows = filtered(false);
+  const sig = [S.kid, meta().selesai, S.tugas.length, S.ttdPeserta.size, rows.map((p) => p.id + ':' + p.updatedAt).join(',')].join('|');
+  if (S.keys.lb === sig) return;
+  S.keys.lb = sig;
   box.innerHTML = rows.map((p) => `<div>${sheetHtml(p)}<div class="row" style="margin-top:8px"><button type="button" data-sheet="${esc(p.id)}">Cetak lembar ini</button></div></div>`).join('') || '<p class="note">Tidak ada peserta yang cocok dengan filter.</p>';
+}
+async function onSelesaiKlik(e) {
+  const b = e.target.closest('button[data-selesai]');
+  if (!b) return;
+  const selesai = b.dataset.selesai === '1';
+  if (b.dataset.armed !== '1') {
+    b.dataset.armed = '1';
+    b.textContent = selesai ? 'Yakin? Input testor akan dikunci' : 'Yakin? Testor bisa mengisi lagi';
+    setTimeout(() => { if (b.isConnected) { b.dataset.armed = ''; renderGerbang(); } }, 5000);
+    return;
+  }
+  b.disabled = true;
+  try {
+    const k = await Api.call('kegiatan.selesai', { pin: pin(), kegiatanId: S.kid, selesai });
+    S.kegiatan.set(k.id, k);
+    S.keys.lb = '';
+    renderMeta();
+    if (selesai) await Promise.all([loadTugas(true), loadTtdPeserta()]);
+    renderLembar();
+  } catch (err) { showError(err); b.disabled = false; }
 }
 async function loadTtdPeserta() {
   if (!isAdmin() || noKegiatan()) return false;
@@ -1170,7 +1224,7 @@ function renderTtdPeserta() {
   box.innerHTML = rows.length ? `<p class="note" style="margin:0 0 6px;grid-column:1/-1">${sudah} dari ${rows.length} peserta sudah tanda tangan.</p>` +
     rows.map((p) => {
       const ada = p.adaTtdPeserta === 'ya';
-      return `<article class="card tp${ada ? ' done' : ''}" data-id="${esc(p.id)}">${whoHtml(p)}<span class="sv saved">${ada ? '✓' : ''}</span><button type="button" data-ttdp>${ada ? 'Ulang' : 'TTD'}</button></article>`;
+      return `<article class="card tp${ada ? ' done' : ''}" data-id="${esc(p.id)}">${whoHtml(p)}<span class="sv saved">${ada ? '✓' : ''}</span><button type="button" data-ttdp ${!isAdmin() && meta().selesai ? 'disabled' : ''}>${ada ? 'Ulang' : 'TTD'}</button></article>`;
     }).join('') : '<p class="note">Tidak ada peserta yang cocok dengan filter.</p>';
 }
 function hasilRingkas(p) {
@@ -1206,7 +1260,10 @@ async function simpanTtdPeserta() {
     if (isAdmin()) S.ttdPeserta.set(res.peserta.id, ttd);
     tutupTtdPeserta();
     renderTab();
-  } catch (err) { $('#tp-msg').textContent = err.message; btn.disabled = false; }
+  } catch (err) {
+    if (err.code === 'selesai') { tutupTtdPeserta(); tandaiSelesai(); return; }
+    $('#tp-msg').textContent = err.message; btn.disabled = false;
+  }
 }
 
 /* ---------- routing & login ---------- */
@@ -1231,7 +1288,13 @@ function renderTab() {
   if (S.tab === 'garjas-a') renderCards('#cards-a', cardA, 'a', headA);
   if (S.tab === 'garjas-b') renderCards('#cards-b', cardB, 'b', headB);
   if (S.tab === 'ttdp') renderTtdPeserta();
-  if (S.tab === 'lembar') { renderLembar(); Promise.all([loadTugas(true), loadTtdPeserta()]).then(() => { if (S.tab === 'lembar') renderLembar(); }); }
+  if (S.tab === 'lembar') {
+    renderLembar();
+    if (meta().selesai && !S.lembarMuat) {
+      S.lembarMuat = true;
+      Promise.all([loadTugas(true), loadTtdPeserta()]).then(() => { S.lembarMuat = false; S.keys.lb = ''; if (S.tab === 'lembar') renderLembar(); });
+    }
+  }
   if (S.tab === 'peserta') { renderPesertaList(); loadMaster().then(renderMaster); }
   if (S.tab === 'testor') renderTestorTab();
 }
@@ -1266,6 +1329,7 @@ function showApp() {
 function masuk(res) {
   showBanner('');
   showApp();
+  if (res.role === 'testor' && (res.kegiatan[0] || {}).selesai) setTimeout(() => showBanner('Kegiatan ini sudah dinyatakan selesai oleh admin. Input dikunci.'), 0);
   if (res.role === 'testor') selectKegiatan(res.kegiatanId);
   else pickDefaultKegiatan();
 }
@@ -1366,6 +1430,7 @@ function bindUi() {
   $('#tp-save').addEventListener('click', simpanTtdPeserta);
   $('#tp-close').addEventListener('click', tutupTtdPeserta);
   $('#lb-arsip').addEventListener('click', exportArsip);
+  $('#lb-gerbang').addEventListener('click', onSelesaiKlik);
   $('#pg-pos').innerHTML = Object.entries(POS).map(([k, v]) => `<option value="${k}">${esc(v.label)}</option>`).join('');
   $('#pg-warna').innerHTML = ['', ...G.WARNA_DADA].map((w) => `<option value="${esc(w)}">${esc(w || 'Semua kelompok')}</option>`).join('');
   $('#pg-warna').addEventListener('change', drawTestor);

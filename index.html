@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="app-version" content="202612011456">
+<meta name="app-version" content="202612011459">
 <title>Tes Kesamaptaan PPI Madiun</title>
 <link rel="icon" href="assets/logo.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=202612011456">
+<link rel="stylesheet" href="styles.css?v=202612011459">
 </head>
 <body>
 <header class="top gut">
@@ -121,9 +121,10 @@
   </section>
 
   <section id="v-lembar" data-view="lembar" hidden>
-    <div class="row" style="justify-content:space-between;margin:0 0 6px"><h2>Lembar hasil per peserta</h2><span class="row" style="margin:0"><button id="lb-dl">Cetak lembar yang tampil</button><button class="primary" id="lb-arsip">Export arsip semua peserta</button></span></div>
-    <p class="note" id="lb-msg" style="margin:0 0 6px"></p>
-    <p class="note">Format mengikuti Lembar Pengukuran Tes Kesamaptaan A dan B, satu peserta satu halaman A4 dengan kop dan footer resmi. Pakai filter di atas untuk memilih gelombang atau warna, lalu cetak atau simpan sebagai PDF dari jendela cetak.</p>
+    <div class="row" style="justify-content:space-between;margin:0 0 6px"><h2>Lembar hasil per peserta</h2><span class="row" style="margin:0" id="lb-aksi" hidden><button id="lb-dl">Cetak lembar yang tampil</button><button class="primary" id="lb-arsip">Export arsip semua peserta</button></span></div>
+    <div class="panel" id="lb-gerbang"></div>
+    <p class="note" id="lb-msg" style="margin:10px 0 6px"></p>
+    <p class="note" id="lb-ket" hidden>Format mengikuti Lembar Pengukuran Tes Kesamaptaan A dan B, satu peserta satu halaman A4 dengan kop dan footer resmi. Pakai filter di atas untuk memilih gelombang atau warna, lalu cetak atau simpan sebagai PDF dari jendela cetak.</p>
     <div id="lembar-list" class="sheets"></div>
   </section>
 
@@ -296,9 +297,9 @@
 
 <footer class="app-foot gut"><div class="wrap"><img src="assets/logo.png" alt="Logo PPI Madiun"><span>© 2026 Pusat Pembangunan Karakter PPI Madiun</span></div></footer>
 
-<script src="config.js?v=202612011456"></script>
-<script src="api.js?v=202612011456"></script>
-<script src="scoring.js?v=202612011456"></script>
-<script src="app.js?v=202612011456"></script>
+<script src="config.js?v=202612011459"></script>
+<script src="api.js?v=202612011459"></script>
+<script src="scoring.js?v=202612011459"></script>
+<script src="app.js?v=202612011459"></script>
 </body>
 </html>
