@@ -9,7 +9,7 @@ function seed(g) {
   const adminPin = g.ctx.setup();
   const prodi = ['D3 MTP', 'D3 TBJP', 'D3 TEP', 'D3 TMP'];
   const rows = [['Angkatan', 'NIT', 'Nama', 'Jenis Kelamin', 'Tingkat', 'Program Studi', 'Jenis', 'Status']];
-  for (let i = 0; i < 120; i++) rows.push([i % 3 ? '12 (2025)' : '11 (2024)', 2510000 + i, ['Achmad Bintang Kurniawan', 'Nabila Annastasya Putri', 'Muhammad Raffi Chasya El Fachrezi', 'Elsa Bunga'][i % 4] + ' ' + i, i % 5 ? 'Laki - laki' : 'Perempuan', i % 3 ? 2 : 3, prodi[i % 4], 'Mandiri', i % 17 ? 'Aktif' : 'Cuti']);
+  for (let i = 0; i < 120; i++) rows.push([i % 3 ? '12 (2025)' : '11 (2024)', 2510000 + i, ['Achmad Bintang Kurniawan', 'Kornelia Sukmaningtyas Dwi Putri', 'Muhammad Raffi Chasya El Fachrezi', 'Agghaffhi Al Shoddikh Kurniawan', 'Elsa Bunga'][i % 5] + ' ' + i, i % 5 ? 'Laki - laki' : 'Perempuan', i % 3 ? 2 : 3, prodi[i % 4], 'Mandiri', i % 17 ? 'Aktif' : 'Cuti']);
   g.ss.getSheetByName('Taruna').getRange(1, 1, rows.length, 8).setValues(rows);
   return adminPin;
 }
@@ -72,6 +72,16 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
   await tp.selectOption('#f-gel', '1'); await tp.selectOption('#f-warna', 'Merah');
   const muat = async (sel) => tp.$$eval(sel, (cs) => ({ n: cs.length, bawah: Math.round(cs[cs.length - 1].getBoundingClientRect().bottom) }));
   console.log('HP garjas A gel 1 merah:', JSON.stringify(await muat('#cards-a .card')), 'tinggi layar 844');
+  const duaKata = async (sel) => tp.$$eval(sel, (els) => {
+    const ctx = document.createElement('canvas').getContext('2d');
+    return els.filter((el) => {
+      const cs = getComputedStyle(el);
+      ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      const lebar = el.getBoundingClientRect().width;
+      return el.textContent.trim().split(/\s+/).slice(0, 2).some((w) => ctx.measureText(w).width > lebar);
+    }).map((el) => el.textContent);
+  });
+  console.log('nama yang 2 kata pertamanya terpotong (A):', JSON.stringify(await duaKata('#cards-a .nm b')));
   await tp.screenshot({ path: process.argv[2] + '/e2e-hp-a.png' });
   const c0 = tp.locator('#cards-a .card').first();
   for (let i = 0; i < 5; i++) await c0.locator('[data-step="1"]').click();
@@ -82,6 +92,7 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
   await tp.screenshot({ path: process.argv[2] + '/e2e-hp-b.png' });
   await tp.click('#seg-b [data-m=all]');
   console.log('HP garjas B semua:', JSON.stringify(await muat('#cards-b .card')));
+  console.log('nama yang 2 kata pertamanya terpotong (B semua):', JSON.stringify(await duaKata('#cards-b .nm b')));
   const b1 = tp.locator('#cards-b .card').nth(1);
   await b1.locator('[data-f=pushUp]').fill('27');
   await b1.locator('[data-f=sitUp]').click();
