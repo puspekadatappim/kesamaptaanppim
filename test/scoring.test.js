@@ -259,3 +259,12 @@ test('stok kurang disebutkan warna dan jumlahnya', () => {
   stok['Abu-abu'] = Array.from({ length: 35 }, (_, i) => i + 1);
   assert.throws(() => G.aturDadaStok(idsN(200), stok), /Abu-abu/);
 });
+
+test('kode prodi dikenali dari nama lengkap program studi', () => {
+  assert.equal(G.kodeProdi('D3 Teknologi Bangunan dan Jalur Perkeretaapian'), 'TBJP');
+  assert.equal(G.kodeProdi('Diploma III Teknologi Elektrik Perkeretaapian'), 'TEP');
+  assert.equal(G.kodeProdi('D3 Teknologi Mekanika Perkeretaapian'), 'TMP');
+  assert.equal(G.kodeProdi('D3 Manajemen Transportasi Perkeretaapian'), 'MTP');
+  const urut = ['D3 Manajemen Transportasi Perkeretaapian', 'D3 Teknologi Mekanika Perkeretaapian', 'D3 Teknologi Bangunan dan Jalur Perkeretaapian', 'D3 Teknologi Elektrik Perkeretaapian'].sort(G.bandingProdi);
+  assert.deepEqual(urut.map(G.kodeProdi), ['TBJP', 'TEP', 'TMP', 'MTP']);
+});

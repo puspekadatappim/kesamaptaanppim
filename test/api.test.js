@@ -271,8 +271,13 @@ test('masuk testor: nama + NIP + TTD + PIN kegiatan; TTD tersimpan sekali', () =
 test('pegawai yang tidak ditugaskan di kegiatan dengan PIN tersebut ditolak', () => {
   const { g, admin, keg } = siapMasuk();
   const lain = admin('kegiatan.save', { kegiatan: { periode: 'Lain' } }).data;
+  admin('testor.add', { kegiatanId: lain.id, rows: [{ nip: '198700000000000002', nama: 'Sri Wahyuni', pos: 'A' }] });
   const res = g.post({ action: 'testor.masuk', nama: 'Budi Santoso', nip: '198700000000000001', pin: lain.pinTestor, ttd: TTD });
   assert.equal(res.code, 'forbidden');
+  const tanpaNama = g.post({ action: 'testor.masuk', nama: '', nip: '', pin: lain.pinTestor });
+  assert.equal(tanpaNama.code, 'perlu_nama', 'kegiatan berpenugasan wajib nama + NIP');
+  const legacy = admin('kegiatan.save', { kegiatan: { periode: 'Tanpa penugasan' } }).data;
+  assert.equal(g.post({ action: 'testor.masuk', nama: '', nip: '', pin: legacy.pinTestor }).data.role, 'testor', 'kegiatan tanpa penugasan: PIN saja');
   assert.ok(keg.id);
 });
 
@@ -337,4 +342,29 @@ test('inventaris yang diketik manual di sheet tetap terbaca (status kosong = Ter
   const sh = g.ss.getSheetByName('Rompi');
   sh.getRange(2, 1, 2, 4).setValues([['merah', 12, '', ''], ['Hijau tua', '05', 'rusak', '']]);
   assert.deepEqual(admin('rompi.list').data.map((r) => [r.warna, r.nomor, r.status]), [['Merah', 12, 'Tersedia'], ['Hijau Tua', 5, 'Rusak']]);
+});
+
+test('testor yang ditugaskan di 2 pos mendapat keduanya; TTD tersimpan untuk semua posnya', () => {
+  const { g, admin, keg, ids } = siapTestor();
+  const [a, b1] = admin('testor.add', { kegiatanId: keg.id, rows: [
+    { nip: '198700000000000001', nama: 'Budi Santoso', pos: 'A' },
+    { nip: '198700000000000001', nama: 'Budi Santoso', pos: 'B1' },
+  ] }).data.added;
+  const res = g.post({ action: 'testor.masuk', nama: 'Budi Santoso', nip: '198700000000000001', pin: keg.pinTestor, ttd: TTD });
+  assert.equal(res.ok, true, res.error);
+  assert.deepEqual(res.data.tugas.map((t) => t.pos).sort(), ['A', 'B1']);
+  assert.ok(res.data.tugas.every((t) => t.adaTtd), 'TTD dipakai untuk kedua pos');
+  const upd = (testorId, patch) => g.post({ action: 'peserta.update', pin: keg.pinTestor, kegiatanId: keg.id, id: ids[0], testorId, patch });
+  assert.equal(upd(a.id, { pushUp: 30 }).ok, true, 'id pos A boleh mengisi push up karena orang yang sama juga di B1');
+  const p = upd(a.id, { lariPutaran: 5 }).data.peserta;
+  assert.equal(p.olehA, a.id);
+  assert.equal(p.olehB1, b1.id, 'push up tercatat atas penugasan B1');
+  assert.equal(upd(a.id, { sitUp: 30 }).code, 'forbidden');
+});
+
+test('satu formulir masuk: PIN admin lewat testor.masuk langsung menjadi admin', () => {
+  const { g, adminPin } = siapTestor();
+  const res = g.post({ action: 'testor.masuk', nama: '', nip: '', pin: adminPin });
+  assert.equal(res.ok, true, res.error);
+  assert.equal(res.data.role, 'admin');
 });

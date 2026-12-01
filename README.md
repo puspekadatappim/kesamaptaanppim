@@ -9,8 +9,8 @@ Pedoman Pola Pengasuhan Taruna 2025 butir 6.5 dan Lampiran VII.
 
 | Peran | Cara masuk | Bisa |
 |---|---|---|
-| Admin | PIN admin (8 digit) | Membuat kegiatan, memilih peserta dari database taruna, membagi nomor dada, mencetak lembar, mengunduh rekap |
-| Testor | Pilih nama → verifikasi NIP → tanda tangan → PIN kegiatan (6 digit) | Hanya pos yang ditugaskan admin: Garjas A, Push Up, Sit Up, Shuttle Run, atau TTD Peserta |
+| Admin | Formulir yang sama, cukup PIN admin (8 digit) | Membuat kegiatan, memilih peserta dari database taruna, membagi nomor dada, mencetak lembar, mengunduh rekap |
+| Testor | Satu formulir: nama + NIP + PIN kegiatan; tanda tangan diminta bila belum ada | Hanya pos yang ditugaskan admin: Garjas A, Push Up, Sit Up, Shuttle Run, atau TTD Peserta |
 | Layar TV | Link `?layar=KODE`, **tanpa login** | Melihat nilai live, 4 kuadran per prodi, gulir otomatis |
 
 Data pribadi taruna **tidak** disimpan di repo ini; semuanya ada di Google Sheet dan hanya bisa diambil lewat API dengan PIN.
@@ -45,12 +45,13 @@ Data pribadi taruna **tidak** disimpan di repo ini; semuanya ada di Google Sheet
 - Ganti PIN admin: jalankan fungsi `gantiPinAdmin` di editor Apps Script, lihat log.
 
 ## Alur di hari tes
-1. Admin membuat kegiatan, memilih peserta (per tingkat/prodi), membagi nomor dada.
+1. Admin (tab **Dashboard**: ringkasan, PIN testor, link layar TV, info kegiatan/koordinator) membuat kegiatan, memilih peserta (per tingkat/prodi), membagi nomor dada.
    **Inventaris rompi** (sheet `Rompi`: Warna, Nomor, Status Tersedia/Rusak/Hilang, Catatan) bisa diisi standar dari aplikasi,
    lalu rompi rusak/hilang ditandai dan nomor cadangan ditambahkan. *Bagi nomor dada* hanya memakai rompi Tersedia:
    pola blok 10 nomor per warna tetap dipakai, kekurangan diisi rompi cadangan (kelompok bisa 11–12 orang),
    dan nomor tidak berulang dalam satu gelombang.
-2. Di tab **Testor**, admin menugaskan pegawai ke tiap pos, langsung ke kelompok (warna) untuk Garjas A, Push Up, dan Sit Up.
+2. Di tab **Testor**, admin menugaskan pegawai ke tiap pos (satu orang boleh di beberapa pos), lalu **Bagi kelompok testor otomatis**
+   membagi warna kelompok secara acak dan rata untuk Garjas A, Push Up, dan Sit Up.
    Testor langsung terbuka di kelompok dan gelombang yang belum selesai, tetapi tetap bisa pindah kelompok bila ada testor berhalangan.
    Panel **Susun kelompok** (tab Peserta) menambah anggota kelompok dengan nomor dada bebas, misalnya Merah 1–10 dan 71.
 3. Admin membagikan **PIN kegiatan** ke petugas. Testor memilih nama, memasukkan NIP, membubuhkan **tanda tangan**

@@ -25,7 +25,7 @@ const UPDATE_CHECK_MS = 60000;
 const KID_KEY = 'kesamaptaan-kid';
 
 const S = {
-  session: null, kegiatan: new Map(), kid: null, v: null, loaded: false, peserta: new Map(), testors: [], me: null, rompi: null, ttdPeserta: new Map(), padTestor: null, padPeserta: null, tpId: null, loginRes: null, warnaAwal: '', pegawai: null, tugas: [], tugasKid: null,
+  session: null, kegiatan: new Map(), kid: null, v: null, loaded: false, peserta: new Map(), testors: [], me: null, tugasSaya: [], rompi: null, ttdPeserta: new Map(), padTestor: null, padPeserta: null, tpId: null, loginRes: null, warnaAwal: '', pegawai: null, tugas: [], tugasKid: null,
   pending: new Map(), sending: new Map(), saved: new Map(), localAt: new Map(), inflight: new Set(), timers: new Map(),
   tab: 'rekap', materi: 'push', editId: null, keys: {}, master: null, picked: new Set(), pollTimer: null, layarKode: null, polling: false,
 };
@@ -173,8 +173,11 @@ function fillSelect(sel, values, allLabel) {
 const POS_ISIAN = { A: (p) => p.lariPutaran, B1: (p) => p.pushUp, B2: (p) => p.sitUp, B3: (p) => p.shuttle, TTD: (p) => (p.adaTtdPeserta === 'ya' ? 1 : null) };
 /** Gelombang pertama yang masih ada peserta belum diisi untuk pos (dan kelompok) testor ini. */
 function gelombangBerikut(all) {
-  const isi = POS_ISIAN[S.me.pos];
-  const milik = all.filter((p) => p.gelombang && (!S.me.warna || p.warna === S.me.warna));
+  const posAktif = { 'garjas-a': 'A', ttdp: 'TTD' }[S.tab] || { push: 'B1', sit: 'B2', shuttle: 'B3' }[S.materi] || S.me.pos;
+  const tugas = S.tugasSaya.find((t) => t.pos === posAktif) || S.me;
+  const warna = (tugas.warna || '').split(',')[0].trim();
+  const isi = POS_ISIAN[posAktif] || POS_ISIAN[S.me.pos];
+  const milik = all.filter((p) => p.gelombang && (!warna || p.warna === warna));
   const gels = uniq(milik.map((p) => String(p.gelombang)));
   const belum = gels.find((g) => milik.some((p) => String(p.gelombang) === g && (isi(p) === null || isi(p) === undefined || isi(p) === '')));
   return belum || gels[gels.length - 1] || '';
@@ -557,8 +560,8 @@ async function onAddMaster() {
 /* ---------- nomor dada ---------- */
 const URUT = {
   prodi: byProdiNama,
-  tingkat: (a, b) => natural(a.tingkat, b.tingkat) || natural(a.prodi, b.prodi) || natural(a.nama, b.nama),
-  jk: (a, b) => natural(a.jk, b.jk) || natural(a.prodi, b.prodi) || natural(a.nama, b.nama),
+  tingkat: (a, b) => natural(a.tingkat, b.tingkat) || byProdiNama(a, b),
+  jk: (a, b) => natural(a.jk, b.jk) || byProdiNama(a, b),
   nama: (a, b) => natural(a.nama, b.nama),
 };
 const maxNo = () => { const v = parseNum($('#d-max').value, true); return v.ok && v.v ? v.v : 50; };
@@ -1113,7 +1116,7 @@ function drawTestor() {
         return `<tr><td class="name">${esc(g.nama)}${g.jabatan ? `<br><small class="note">${esc(g.jabatan)}</small>` : ''}</td><td>${esc(g.nip)}</td><td>${sudah.map((t) => posChip(t.pos)).join(' ')}</td>
           <td><button type="button" data-pg="${i}" ${sama ? 'disabled' : ''} aria-label="Tugaskan ${esc(g.nama)} ke ${esc(POS[posDipilih].label)}">+</button></td></tr>`;
       }).join('') + '</tbody></table>' : '';
-  const warnaOpt = (w) => ['', ...G.WARNA_DADA].map((x) => `<option value="${esc(x)}" ${x === (w || '') ? 'selected' : ''}>${esc(x || 'Semua warna')}</option>`).join('');
+  const warnaOpt = (w) => ['', ...G.WARNA_DADA, ...(w && !G.WARNA_DADA.includes(w) ? [w] : [])].map((x) => `<option value="${esc(x)}" ${x === (w || '') ? 'selected' : ''}>${esc(x || 'Semua warna')}</option>`).join('');
   $('#ts-count').textContent = `(${S.tugas.length} orang)`;
   $('#ts-list').innerHTML = Object.entries(POS).map(([kode, info]) => {
     const list = S.tugas.filter((t) => t.pos === kode).sort((a, b) => natural(a.warna, b.warna) || natural(a.nama, b.nama));
@@ -1173,6 +1176,70 @@ async function onTugasClick(e) {
   drawTestor();
 }
 
+/* ---------- bagi kelompok testor otomatis ---------- */
+const POS_BERKELOMPOK = ['A', 'B1', 'B2'];
+function acak(arr) {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+/** Warna kelompok dibagi rata ke testor tiap pos secara acak; testor yang lebih sedikit dari warna memegang lebih dari satu warna. */
+function rencanaKelompokTestor(tugas, warnaAda) {
+  const hasil = [];
+  POS_BERKELOMPOK.forEach((pos) => {
+    const list = acak(tugas.filter((t) => t.pos === pos));
+    if (!list.length) return;
+    const bagian = list.map(() => []);
+    warnaAda.forEach((w, i) => bagian[i % list.length].push(w));
+    list.forEach((t, i) => hasil.push({ id: t.id, warna: bagian[i].join(', ') }));
+  });
+  return hasil;
+}
+async function onAcakKelompok() {
+  const b = $('#ts-acak');
+  const warnaAda = G.WARNA_DADA.filter((w) => semua().some((p) => p.warna === w));
+  if (!warnaAda.length) { $('#ts-msg').textContent = 'Bagi nomor dada / susun kelompok peserta dulu, baru kelompok testor bisa dibagi.'; return; }
+  const rencana = rencanaKelompokTestor(S.tugas, warnaAda);
+  if (!rencana.length) { $('#ts-msg').textContent = 'Belum ada testor di pos Garjas A, Push Up, atau Sit Up.'; return; }
+  if (b.dataset.armed !== '1') {
+    b.dataset.armed = '1'; b.textContent = 'Yakin? Kelompok testor diacak ulang';
+    setTimeout(() => { b.dataset.armed = ''; b.textContent = 'Bagi kelompok testor otomatis'; }, 5000);
+    return;
+  }
+  b.dataset.armed = '';
+  b.textContent = 'Bagi kelompok testor otomatis';
+  b.disabled = true;
+  try {
+    for (const r of rencana) {
+      const t = await Api.call('testor.update', { pin: pin(), kegiatanId: S.kid, id: r.id, patch: { warna: r.warna } });
+      S.tugas = S.tugas.map((x) => (x.id === t.id ? t : x));
+    }
+    $('#ts-msg').textContent = `${rencana.length} testor mendapat kelompok (${warnaAda.join(', ')}). Testor tetap bisa membuka kelompok lain bila ada yang berhalangan.`;
+  } catch (err) { showError(err); }
+  b.disabled = false;
+  drawTestor();
+}
+
+/* ---------- dashboard admin ---------- */
+function renderDashboard() {
+  if (noKegiatan()) { $('#dash-stat').innerHTML = emptyState(); return; }
+  const m = meta();
+  const ps = semua();
+  const hs = ps.map((p) => G.hitung(p));
+  const stat = [
+    ['Peserta', ps.length],
+    ['Gelombang', uniq(ps.map((p) => String(p.gelombang || ''))).length],
+    ['Nilai lengkap', hs.filter((x) => x.nka !== null).length],
+    ['Lulus', hs.filter((x) => x.status === 'lulus').length],
+    ['TTD peserta', ps.filter((p) => p.adaTtdPeserta === 'ya').length],
+    ['Status', m.selesai ? 'Selesai' : 'Berjalan'],
+  ];
+  $('#dash-stat').innerHTML = stat.map(([k, v]) => `<div class="panel"><small class="note">${esc(k)}</small><b>${esc(v)}</b></div>`).join('');
+}
+
 /* ---------- bantalan tanda tangan ---------- */
 const TTD_W = 360;
 const TTD_H = 144;
@@ -1222,82 +1289,51 @@ function buatPad(canvas, onGores) {
   return { reset, ekspor };
 }
 
-/* ---------- masuk: nama -> NIP -> TTD -> PIN kegiatan ---------- */
-const LG = { nama: '', nip: '', ttd: '', mode: 'testor', names: null };
-function stepLogin(step) {
-  $('#v-login').hidden = step === 'ttd';
+/* ---------- masuk: satu formulir (nama + NIP + PIN), TTD bila belum ada ---------- */
+const LG = { ttd: '', form: null };
+function tampilLogin(step) {
+  $('#v-login').hidden = step !== 'form';
   $('#v-ttd').hidden = step !== 'ttd';
-  $$('#v-login [data-step]').forEach((el) => { el.hidden = el.dataset.step !== step; });
   if (step === 'ttd') {
     S.padTestor.reset();
-    $('#ttd-who').textContent = `${LG.nama}. Tanda tangan sekali untuk kegiatan ini; TTD ditempel pada lembar peserta di kolom seleksior.`;
+    $('#ttd-msg').textContent = '';
+    $('#ttd-who').textContent = `${LG.form.nama}. Tanda tangan sekali untuk kegiatan ini; TTD ditempel pada lembar peserta di kolom seleksior.`;
   }
-  const fokus = { nip: '#lg-nip', pin: '#login-pin' }[step];
-  if (fokus) setTimeout(() => $(fokus).focus(), 0);
 }
 async function loadNamaTestor() {
-  $('#lg-nama-msg').textContent = 'Memuat daftar nama…';
   try {
-    LG.names = await Api.call('testor.nama');
-    $('#lg-nama-msg').textContent = LG.names.length ? '' : 'Belum ada testor yang ditugaskan. Admin menugaskan testor di tab Testor.';
-  } catch (e) { LG.names = []; $('#lg-nama-msg').textContent = e.message; }
-  drawNamaTestor();
+    const names = await Api.call('testor.nama');
+    $('#lg-nama-list').innerHTML = names.map((n) => `<option value="${esc(n)}"></option>`).join('');
+  } catch (e) { /* daftar nama hanya bantuan; masuk tetap bisa dengan mengetik nama */ }
 }
-function drawNamaTestor() {
-  const q = $('#lg-q').value.trim().toLowerCase();
-  $('#lg-nama').innerHTML = (LG.names || []).filter((n) => !q || n.toLowerCase().includes(q))
-    .map((n) => `<button type="button" data-nama="${esc(n)}"><b>${esc(n)}</b></button>`).join('');
-}
-function onPilihNama(e) {
-  const b = e.target.closest('button[data-nama]');
-  if (!b) return;
-  LG.nama = b.dataset.nama;
-  LG.nip = '';
-  LG.ttd = '';
-  $('#lg-nip').value = '';
-  $('#lg-nip-msg').textContent = '';
-  $('#lg-nip-judul').textContent = LG.nama;
-  stepLogin('nip');
-}
-async function onNipSubmit(e) {
-  e.preventDefault();
-  const nip = $('#lg-nip').value.trim();
-  const btn = $('#lg-nip-go');
+async function kirimMasuk() {
+  const f = LG.form;
+  const btn = $('#login-go');
   btn.disabled = true;
-  $('#lg-nip-msg').textContent = 'Memeriksa…';
+  $('#ttd-save').disabled = true;
+  $('#login-msg').textContent = 'Memeriksa…';
   try {
-    const r = await Api.call('testor.cek', { nama: LG.nama, nip });
-    LG.nip = nip;
-    $('#lg-nip-msg').textContent = '';
-    if (r.perluTtd) stepLogin('ttd');
-    else bukaPin('testor');
-  } catch (err) { $('#lg-nip-msg').textContent = err.message; }
-  finally { btn.disabled = false; }
+    const res = await Api.call('testor.masuk', { nama: f.nama, nip: f.nip, pin: f.pin, ttd: LG.ttd || '' });
+    LG.ttd = '';
+    terimaLogin(f.pin, res, res.tugas || (res.me ? [res.me] : []));
+  } catch (err) {
+    if (err.code === 'ttd_perlu') { tampilLogin('ttd'); return; }
+    tampilLogin('form');
+    $('#login-msg').textContent = err.message;
+  } finally { btn.disabled = false; }
+}
+function onLoginSubmit(e) {
+  e.preventDefault();
+  LG.form = { nama: $('#lg-nama').value.trim(), nip: $('#lg-nip').value.trim(), pin: $('#login-pin').value.trim() };
+  LG.ttd = '';
+  kirimMasuk();
 }
 function onTtdSave() {
   const t = S.padTestor.ekspor();
   if (!t) { $('#ttd-msg').textContent = 'Tanda tangan terlalu rumit. Tekan Ulangi dan buat lebih sederhana.'; return; }
   LG.ttd = t;
-  $('#ttd-msg').textContent = '';
-  bukaPin('testor');
-}
-const PIN_TEKS = {
-  testor: ['PIN kegiatan', 'Masukkan PIN kegiatan yang dibagikan admin.'],
-  admin: ['Masuk sebagai admin', 'Masukkan PIN admin.'],
-  pinsaja: ['Masuk dengan PIN kegiatan', 'Hanya untuk kegiatan tanpa penugasan testor.'],
-};
-function bukaPin(mode) {
-  LG.mode = mode;
-  $('#login-judul').textContent = PIN_TEKS[mode][0];
-  $('#login-ket').textContent = PIN_TEKS[mode][1];
-  $('#login-pin').value = '';
-  $('#login-msg').textContent = '';
-  stepLogin('pin');
-}
-function kembaliKeNama() {
-  LG.nip = '';
-  LG.ttd = '';
-  stepLogin('nama');
+  $('#ttd-msg').textContent = 'Menyimpan…';
+  kirimMasuk();
 }
 
 /* ---------- pos TTD Peserta ---------- */
@@ -1356,11 +1392,11 @@ async function simpanTtdPeserta() {
 
 /* ---------- routing & login ---------- */
 function onData() { refreshFilters(); renderTab(); }
-const TABS = ['rekap', 'garjas-a', 'garjas-b', 'ttdp', 'lembar', 'peserta', 'testor', 'norma'];
-const ADMIN_TABS = ['lembar', 'peserta', 'testor'];
+const TABS = ['dashboard', 'rekap', 'garjas-a', 'garjas-b', 'ttdp', 'lembar', 'peserta', 'testor', 'norma'];
+const ADMIN_TABS = ['dashboard', 'lembar', 'peserta', 'testor'];
 function allowedTabs() {
   if (isAdmin()) return TABS;
-  if (S.me) return [POS[S.me.pos].tab];
+  if (S.tugasSaya.length) return [...new Set(S.tugasSaya.map((t) => POS[t.pos].tab))];
   return TABS.filter((t) => !ADMIN_TABS.includes(t));
 }
 function renderTab() {
@@ -1370,7 +1406,7 @@ function renderTab() {
   $$('[data-view]').forEach((v) => { v.hidden = v.dataset.view !== S.tab; });
   $$('#tabs a').forEach((a) => { if (a.dataset.tab === S.tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   $('#filters').hidden = !['rekap', 'garjas-a', 'garjas-b', 'ttdp', 'lembar'].includes(S.tab);
-  $('#kbar').hidden = S.tab === 'norma';
+  $('#kbar').hidden = S.tab === 'norma' || (!isAdmin() && S.tab !== 'rekap');
   $('#f-status-wrap').hidden = S.tab !== 'rekap';
   if (S.tab === 'rekap') renderRekap();
   if (S.tab === 'garjas-a') renderCards('#cards-a', cardA, 'a', headA);
@@ -1385,6 +1421,7 @@ function renderTab() {
   }
   if (S.tab === 'peserta') { renderPesertaList(); renderRompi(); loadMaster().then(renderMaster); }
   if (S.tab === 'testor') renderTestorTab();
+  if (S.tab === 'dashboard') renderDashboard();
 }
 function route() {
   if (S.tab === 'layar') return;
@@ -1401,17 +1438,19 @@ function showApp() {
   $('#nav').hidden = false;
   $('#who-bar').hidden = false;
   document.body.classList.toggle('role-testor', !isAdmin());
-  $('#who').textContent = S.me ? `${S.me.nama} · ${POS[S.me.pos].label}${S.me.warna ? ' · ' + S.me.warna : ''}` : (isAdmin() ? 'Admin' : 'Testor');
+  $('#who').textContent = S.me ? `${S.me.nama} · ${S.tugasSaya.map((t) => POS[t.pos].label + (t.warna ? ' ' + t.warna : '')).join(', ')}` : (isAdmin() ? 'Admin' : 'Testor');
   const tabs = allowedTabs();
   $$('#tabs a').forEach((a) => { a.hidden = !tabs.includes(a.dataset.tab); });
-  const posB = S.me && POS[S.me.pos].materi;
-  $('#seg-b').hidden = Boolean(posB);
-  if (posB) {
-    S.materi = posB;
-    $$('#seg-b button').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.m === posB)));
+  const materiSaya = S.tugasSaya.map((t) => POS[t.pos].materi).filter(Boolean);
+  $$('#seg-b button').forEach((x) => { x.hidden = materiSaya.length > 0 && !materiSaya.includes(x.dataset.m); });
+  $('#seg-b').hidden = materiSaya.length === 1;
+  if (materiSaya.length) {
+    S.materi = materiSaya[0];
+    $$('#seg-b button').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.m === S.materi)));
   }
-  S.warnaAwal = S.me && S.me.warna ? S.me.warna : '';
-  S.gelAwal = Boolean(S.me);
+  const berwarna = S.tugasSaya.find((t) => t.warna);
+  S.warnaAwal = berwarna ? berwarna.warna.split(',')[0].trim() : '';
+  S.gelAwal = S.tugasSaya.length > 0;
   renderKegiatanSel();
   route();
 }
@@ -1422,63 +1461,44 @@ function masuk(res) {
   if (res.role === 'testor') selectKegiatan(res.kegiatanId);
   else pickDefaultKegiatan();
 }
-function terimaLogin(pinValue, res, me) {
+function terimaLogin(pinValue, res, tugas) {
   S.session = { pin: pinValue, role: res.role };
   S.kegiatan = new Map(res.kegiatan.map((k) => [k.id, k]));
   S.testors = res.testor || [];
   S.loginRes = res;
-  S.me = me || null;
-  store.set(SESSION_KEY, JSON.stringify({ pin: pinValue, testorId: S.me ? S.me.id : '' }));
+  S.tugasSaya = tugas || [];
+  S.me = S.tugasSaya[0] || null;
+  store.set(SESSION_KEY, JSON.stringify({ pin: pinValue, testorIds: S.tugasSaya.map((t) => t.id) }));
   masuk(res);
 }
-/** Masuk ulang dari sesi tersimpan, atau admin / PIN saja. */
-async function login(pinValue, savedTestorId) {
+/** Masuk ulang dari sesi tersimpan di perangkat ini. */
+async function login(pinValue, savedIds) {
   const res = await Api.call('login', { pin: pinValue });
-  const me = (res.testor || []).find((t) => t.id === savedTestorId) || null;
-  if (res.role === 'testor' && (res.testor || []).length && !me) {
-    throw { code: 'perlu_nama', message: 'Kegiatan ini memakai penugasan testor. Pilih nama Anda dan verifikasi dengan NIP.' };
+  const tugas = (res.testor || []).filter((t) => savedIds.includes(t.id));
+  if (res.role === 'testor' && (res.testor || []).length && !tugas.length) {
+    throw { code: 'perlu_nama', message: 'Penugasan Anda berubah. Masuk kembali dengan nama, NIP, dan PIN.' };
   }
-  terimaLogin(pinValue, res, me);
+  terimaLogin(pinValue, res, tugas);
 }
 function showLogin(msg) {
   clearInterval(S.pollTimer);
   $$('[data-view]').forEach((v) => { v.hidden = true; });
   $('#nav').hidden = true; $('#kbar').hidden = true; $('#filters').hidden = true; $('#who-bar').hidden = true;
-  $('#lg-info').textContent = msg || 'Pilih nama Anda, lalu verifikasi dengan NIP.';
-  $('#lg-q').value = '';
-  stepLogin('nama');
+  $('#login-msg').textContent = msg || '';
+  $('#login-pin').value = '';
+  tampilLogin('form');
   loadNamaTestor();
 }
 function logout() {
   S.session = null;
   S.me = null;
+  S.tugasSaya = [];
   S.testors = [];
   store.set(SESSION_KEY, null);
   S.kid = null;
   S.peserta = new Map();
   showLogin('Anda sudah keluar.');
 }
-async function onLoginSubmit(e) {
-  e.preventDefault();
-  const pinValue = $('#login-pin').value.trim();
-  const btn = $('#login-go');
-  btn.disabled = true;
-  $('#login-msg').textContent = 'Memeriksa PIN…';
-  try {
-    if (LG.mode === 'testor') {
-      const res = await Api.call('testor.masuk', { nama: LG.nama, nip: LG.nip, pin: pinValue, ttd: LG.ttd || '' });
-      LG.nip = '';
-      LG.ttd = '';
-      terimaLogin(pinValue, res, res.me);
-    } else {
-      await login(pinValue, '');
-    }
-  } catch (err) {
-    if (err.code === 'ttd_perlu') { stepLogin('ttd'); $('#ttd-msg').textContent = 'Kegiatan ini memerlukan tanda tangan Anda. Setelah tanda tangan, masukkan PIN lagi.'; return; }
-    $('#login-msg').textContent = err.message;
-  } finally { btn.disabled = false; }
-}
-
 /* ---------- boot ---------- */
 async function checkUpdate() {
   if (!APP_VERSION) return;
@@ -1503,17 +1523,12 @@ function bindUi() {
     renderTab();
   });
   $('#login-form').addEventListener('submit', onLoginSubmit);
-  $('#lg-nama').addEventListener('click', onPilihNama);
-  $('#lg-q').addEventListener('input', drawNamaTestor);
-  $('#lg-nip-form').addEventListener('submit', onNipSubmit);
-  $('#lg-admin').addEventListener('click', () => bukaPin('admin'));
-  $('#lg-pinsaja').addEventListener('click', () => bukaPin('pinsaja'));
-  $$('#v-login [data-kembali]').forEach((b) => b.addEventListener('click', kembaliKeNama));
   S.padTestor = buatPad($('#ttd-canvas'), (ada) => { $('#ttd-save').disabled = !ada; });
   S.padPeserta = buatPad($('#tp-canvas'), (ada) => { $('#tp-save').disabled = !ada; });
   $('#ttd-clear').addEventListener('click', () => S.padTestor.reset());
   $('#ttd-save').addEventListener('click', onTtdSave);
-  $('#ttd-back').addEventListener('click', kembaliKeNama);
+  $('#ttd-back').addEventListener('click', () => { LG.ttd = ''; tampilLogin('form'); $('#login-msg').textContent = ''; });
+  $('#ts-acak').addEventListener('click', onAcakKelompok);
   $('#cards-ttd').addEventListener('click', (e) => { const b = e.target.closest('button[data-ttdp]'); if (b) bukaTtdPeserta(b.closest('[data-id]').dataset.id); });
   $('#tp-clear').addEventListener('click', () => S.padPeserta.reset());
   $('#tp-save').addEventListener('click', simpanTtdPeserta);
@@ -1593,7 +1608,7 @@ async function boot() {
   let saved = null;
   try { saved = JSON.parse(store.get(SESSION_KEY) || 'null'); } catch { saved = null; }
   if (!saved || !saved.pin) { showLogin(); return; }
-  try { await login(saved.pin, saved.testorId || ''); }
+  try { await login(saved.pin, saved.testorIds || (saved.testorId ? [saved.testorId] : [])); }
   catch (e) { showLogin(e.code === 'auth' ? 'PIN sudah tidak berlaku. Masukkan PIN baru.' : e.message); }
 }
 boot();

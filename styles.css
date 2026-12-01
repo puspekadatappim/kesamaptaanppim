@@ -325,3 +325,11 @@ body.kiosk .app-foot{display:none}
 .rp.hilang{background:var(--line);color:var(--muted);text-decoration:line-through}
 .rp.pakai{border:2.5px solid var(--ink)}
 .bib.vest{width:auto;font-size:15px}
+
+/* Masuk & dashboard */
+#v-login form{display:grid;gap:12px;max-width:420px}
+#v-login input{width:100%}
+#v-login input#login-pin{font:700 26px "Barlow Condensed",sans-serif;letter-spacing:.12em;text-align:center}
+.dash-stat{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:10px}
+.dash-stat .panel{padding:12px 14px}
+.dash-stat b{display:block;font:700 34px/1.05 "Barlow Condensed",sans-serif}

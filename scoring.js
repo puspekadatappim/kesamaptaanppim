@@ -298,10 +298,16 @@
   // Urutan baku program studi PPI Madiun untuk daftar peserta dan pembagian nomor dada.
   const PRODI_URUT = ['TBJP', 'TEP', 'TMP', 'MTP'];
 
-  /** Kode prodi (TBJP/TEP/TMP/MTP) dari nama seperti "D3 TBJP"; string kosong bila tidak dikenal. */
+  const KATA_ABAIKAN = ['D3', 'D4', 'DIII', 'DIV', 'DIPLOMA', 'III', 'IV', 'PROGRAM', 'STUDI', 'PRODI', 'DAN'];
+
+  /** Kode prodi (TBJP/TEP/TMP/MTP) dari "D3 TBJP" atau nama lengkap seperti
+   *  "D3 Teknologi Bangunan dan Jalur Perkeretaapian" (huruf depan tiap kata); kosong bila tidak dikenal. */
   function kodeProdi(prodi) {
-    const kata = String(prodi || '').toUpperCase().split(/[^A-Z0-9]+/);
-    return PRODI_URUT.find((k) => kata.includes(k)) || '';
+    const kata = String(prodi || '').toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean);
+    const langsung = PRODI_URUT.find((k) => kata.includes(k));
+    if (langsung) return langsung;
+    const singkatan = kata.filter((k) => !KATA_ABAIKAN.includes(k)).map((k) => k[0]).join('');
+    return PRODI_URUT.find((k) => k === singkatan) || '';
   }
 
   /** Pembanding prodi: urutan baku dulu, prodi lain sesudahnya menurut abjad. */

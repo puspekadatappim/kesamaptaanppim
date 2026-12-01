@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="app-version" content="202612011505">
+<meta name="app-version" content="202612011631">
 <title>Tes Kesamaptaan PPI Madiun</title>
 <link rel="icon" href="assets/logo.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=202612011505">
+<link rel="stylesheet" href="styles.css?v=202612011631">
 </head>
 <body>
 <header class="top gut">
@@ -25,6 +25,7 @@
 </header>
 <div class="strip"></div>
 <nav class="gut" id="nav" hidden><div class="wrap" id="tabs">
+  <a href="#dashboard" data-tab="dashboard" class="admin-only">Dashboard</a>
   <a href="#rekap" data-tab="rekap">Rekap</a>
   <a href="#garjas-a" data-tab="garjas-a">Garjas A · Lari</a>
   <a href="#garjas-b" data-tab="garjas-b">Garjas B</a>
@@ -39,26 +40,14 @@
   <div class="banner" id="banner" hidden></div>
 
   <section class="pilih" id="v-login" hidden>
-    <div data-step="nama">
-      <h2>Masuk sebagai testor</h2>
-      <p class="note" id="lg-info">Pilih nama Anda, lalu verifikasi dengan NIP.</p>
-      <label class="pilih-cari">Cari nama<input type="search" id="lg-q" placeholder="Ketik nama" autocomplete="off"></label>
-      <div class="pilih-grid" id="lg-nama"></div>
-      <p class="note" id="lg-nama-msg"></p>
-      <div class="row lg-alt"><button type="button" id="lg-admin">Masuk sebagai admin</button><button type="button" id="lg-pinsaja">Masuk dengan PIN kegiatan saja</button></div>
-    </div>
-    <form data-step="nip" id="lg-nip-form" autocomplete="off" hidden>
-      <h2 id="lg-nip-judul">Verifikasi</h2>
-      <p class="note">Masukkan NIP Anda untuk memastikan ini memang Anda.</p>
-      <input id="lg-nip" inputmode="numeric" aria-label="NIP" required>
-      <div class="row"><button class="primary" type="submit" id="lg-nip-go">Lanjut</button><button type="button" data-kembali>Bukan saya</button></div>
-      <p class="note" id="lg-nip-msg" style="margin:0"></p>
-    </form>
-    <form data-step="pin" id="login-form" autocomplete="off" hidden>
-      <h2 id="login-judul">PIN kegiatan</h2>
-      <p class="note" id="login-ket" style="margin:0">Masukkan PIN kegiatan yang dibagikan admin.</p>
-      <input id="login-pin" inputmode="numeric" type="password" aria-label="PIN" required>
-      <div class="row"><button class="primary" type="submit" id="login-go">Masuk</button><button type="button" data-kembali>Kembali</button></div>
+    <form id="login-form" autocomplete="off">
+      <h2>Masuk</h2>
+      <p class="note" id="lg-info" style="margin:0">Testor: pilih nama, isi NIP dan PIN kegiatan. Admin: cukup isi PIN admin.</p>
+      <label>Nama testor<input id="lg-nama" list="lg-nama-list" placeholder="Ketik atau pilih nama" autocomplete="off"></label>
+      <datalist id="lg-nama-list"></datalist>
+      <label>NIP<input id="lg-nip" inputmode="numeric" autocomplete="off" placeholder="Kosongkan bila admin"></label>
+      <label>PIN<input id="login-pin" inputmode="numeric" type="password" required></label>
+      <button class="primary" type="submit" id="login-go">Masuk</button>
       <p class="note" id="login-msg" style="margin:0"></p>
     </form>
   </section>
@@ -93,6 +82,32 @@
     </select></label>
     <label class="f-extra">Cari<input type="search" id="f-q" placeholder="Nama, NIT, no. dada"></label>
   </div>
+
+  <section id="v-dashboard" data-view="dashboard" hidden>
+    <h2>Dashboard kegiatan</h2>
+    <div class="dash-stat" id="dash-stat"></div>
+    <div class="grid2" style="margin-top:16px">
+      <div class="panel">
+        <h3>Akses kegiatan</h3>
+        <div class="secret"><span>PIN testor</span><code id="k-pin">–</code><button type="button" id="k-pin-reset">Ganti PIN</button></div>
+        <p class="note" style="margin:6px 0 0">Bagikan PIN ini ke petugas yang bertugas. Mengganti PIN langsung menonaktifkan PIN lama.</p>
+        <div class="secret"><span>Link layar TV</span><span class="url" id="k-layar">–</span><button type="button" id="k-layar-copy">Salin</button><a id="k-layar-open" target="_blank" rel="noopener">Buka</a></div>
+        <p class="note" style="margin:6px 0 0">Layar TV tidak perlu login. Siapa pun yang memegang link ini bisa melihat nama dan nilai, jadi jangan dibagikan di luar lokasi tes.</p>
+
+      </div>
+      <div class="panel">
+        <h3>Info kegiatan</h3>
+        <div class="form">
+          <label class="wide">Nama kegiatan / periode<input id="m-periode"></label>
+          <label>Tanggal tes<input id="m-tanggal" type="date"></label>
+          <label>Kota<input id="m-kota" placeholder="Madiun"></label>
+          <label class="wide">Koordinator tes kesamaptaan<input id="m-koordinator" placeholder="Nama dan gelar"></label>
+          <label class="wide">NIP koordinator<input id="m-nip" inputmode="numeric"></label>
+        </div>
+        <div class="row"><button type="button" class="danger" id="k-del">Hapus kegiatan ini</button><span class="note" id="k-del-msg" style="margin:0"></span></div>
+      </div>
+    </div>
+  </section>
 
   <section id="v-rekap" data-view="rekap" hidden></section>
 
@@ -172,21 +187,6 @@
         </select></label>
         <div class="row"><button class="primary" id="d-go">Bagi nomor dada</button><span class="note" id="d-msg" style="margin:0"></span></div>
 
-        <h3 style="margin-top:22px">Akses kegiatan</h3>
-        <div class="secret"><span>PIN testor</span><code id="k-pin">–</code><button type="button" id="k-pin-reset">Ganti PIN</button></div>
-        <p class="note" style="margin:6px 0 0">Bagikan PIN ini ke petugas yang bertugas. Mengganti PIN langsung menonaktifkan PIN lama.</p>
-        <div class="secret"><span>Link layar TV</span><span class="url" id="k-layar">–</span><button type="button" id="k-layar-copy">Salin</button><a id="k-layar-open" target="_blank" rel="noopener">Buka</a></div>
-        <p class="note" style="margin:6px 0 0">Layar TV tidak perlu login. Siapa pun yang memegang link ini bisa melihat nama dan nilai, jadi jangan dibagikan di luar lokasi tes.</p>
-
-        <h3 style="margin-top:22px">Info kegiatan</h3>
-        <div class="form">
-          <label class="wide">Nama kegiatan / periode<input id="m-periode"></label>
-          <label>Tanggal tes<input id="m-tanggal" type="date"></label>
-          <label>Kota<input id="m-kota" placeholder="Madiun"></label>
-          <label class="wide">Koordinator tes kesamaptaan<input id="m-koordinator" placeholder="Nama dan gelar"></label>
-          <label class="wide">NIP koordinator<input id="m-nip" inputmode="numeric"></label>
-        </div>
-        <div class="row"><button type="button" class="danger" id="k-del">Hapus kegiatan ini</button><span class="note" id="k-del-msg" style="margin:0"></span></div>
       </div>
     </div>
 
@@ -251,7 +251,8 @@
         <div class="tall" id="pg-list"></div>
       </div>
       <div class="panel">
-        <h3>2 · Testor per pos <span class="note" id="ts-count"></span></h3>
+        <div class="row" style="justify-content:space-between;margin:0 0 6px"><h3 style="margin:0">2 · Testor per pos <span class="note" id="ts-count"></span></h3><button type="button" class="primary" id="ts-acak">Bagi kelompok testor otomatis</button></div>
+        <p class="note" id="ts-msg" style="margin:0 0 6px"></p>
         <p class="note">Testor masuk dengan PIN kegiatan lalu memilih namanya; ia hanya bisa mengisi pos ini. Warna kelompok opsional: dipakai sebagai filter awal di HP testor.</p>
         <div id="ts-list"></div>
       </div>
@@ -314,9 +315,9 @@
 
 <footer class="app-foot gut"><div class="wrap"><img src="assets/logo.png" alt="Logo PPI Madiun"><span>© 2026 Pusat Pembangunan Karakter PPI Madiun</span></div></footer>
 
-<script src="config.js?v=202612011505"></script>
-<script src="api.js?v=202612011505"></script>
-<script src="scoring.js?v=202612011505"></script>
-<script src="app.js?v=202612011505"></script>
+<script src="config.js?v=202612011631"></script>
+<script src="api.js?v=202612011631"></script>
+<script src="scoring.js?v=202612011631"></script>
+<script src="app.js?v=202612011631"></script>
 </body>
 </html>

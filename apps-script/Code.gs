@@ -456,10 +456,15 @@ function updatePeserta_(kegiatanId, updates, akses) {
       if (allowed.indexOf(c) < 0) throw fail_('forbidden', akses.pos ? 'Pos ' + akses.pos + ' tidak boleh mengisi ' + c + '.' : 'Kolom ' + c + ' tidak boleh diubah.');
       cur[c] = clean_(c, patch[c]);
     });
-    if (akses.pos && akses.testorId) cur['oleh' + akses.pos] = akses.testorId;
+    Object.keys(patch || {}).forEach((c) => {
+      const pos = FIELD_POS[c];
+      if (pos && akses.olehMap && akses.olehMap[pos]) cur['oleh' + pos] = akses.olehMap[pos];
+    });
     cur.updatedAt = t;
     range.setValues([toRow_(PES_COLS, cur)]);
-    logs.push([waktu_(), kegiatanId, akses.testorId, akses.label, akses.pos, cur.id, cur.nama,
+    const posLog = [...new Set(Object.keys(patch || {}).map((c) => FIELD_POS[c]).filter(Boolean))].join(',') || akses.pos;
+    const idLog = (akses.olehMap && akses.olehMap[posLog]) || akses.testorId;
+    logs.push([waktu_(), kegiatanId, idLog, akses.label, posLog, cur.id, cur.nama,
       Object.keys(patch || {}).map((c) => c + '=' + (cur[c] === null ? '' : cur[c])).join('; ')]);
     return cur;
   });
@@ -562,13 +567,26 @@ function deleteTestor_(kegiatanId, ids) {
   return { deleted: all.length - sisa.length };
 }
 
-/** Kolom yang boleh diisi testor: sesuai posnya bila kegiatan punya penugasan, semua kolom nilai bila belum. */
+const FIELD_POS = { lariPutaran: 'A', lariLebih: 'A', pushUp: 'B1', sitUp: 'B2', shuttle: 'B3' };
+
+/** Dua penugasan milik orang yang sama (NIP sama; bila tanpa NIP, nama sama). */
+function orangSama_(a, b) {
+  const na = normNip_(a.nip);
+  const nb = normNip_(b.nip);
+  return na || nb ? na === nb : normNama_(a.nama) === normNama_(b.nama);
+}
+
+/** Kolom yang boleh diisi testor: gabungan semua pos orang itu di kegiatan ini; semua kolom nilai bila kegiatan belum punya penugasan. */
 function aksesTestor_(req) {
   const daftar = listTestor_(req.kegiatanId);
   if (!daftar.length) return { allowed: PES_EDITABLE_TESTOR, label: 'Testor', pos: '', testorId: '' };
   const t = daftar.find((x) => x.id === String(req.testorId || ''));
   if (!t) throw fail_('forbidden', 'Pilih nama testor Anda dulu. Bila nama Anda tidak ada, penugasan mungkin sudah diubah admin.');
-  return { allowed: POS_FIELDS[t.pos] || [], label: t.nama, pos: t.pos, testorId: t.id };
+  const milik = daftar.filter((x) => orangSama_(x, t));
+  const olehMap = {};
+  milik.forEach((x) => { olehMap[x.pos] = olehMap[x.pos] || x.id; });
+  const allowed = [...new Set(milik.flatMap((x) => POS_FIELDS[x.pos] || []))];
+  return { allowed, label: t.nama, pos: milik.map((x) => x.pos).join(','), testorId: t.id, olehMap };
 }
 
 /* ---------------- tanda tangan testor ---------------- */
@@ -632,21 +650,27 @@ function cekTestor_(req) {
   return { nama: list[0].nama, perluTtd: list.some((t) => !t.ttd) };
 }
 
+/** Satu formulir masuk: PIN admin langsung admin; PIN kegiatan + nama + NIP untuk testor (TTD bila belum ada). */
 function masukTestor_(req) {
   const who = whoIs_(req);
-  if (who.role !== 'testor') throw fail_('forbidden', 'Gunakan PIN kegiatan, bukan PIN admin.');
+  if (who.role === 'admin') return { role: 'admin', kegiatan: listKegiatan_() };
   const all = readRows_(SHEET.testor, TES_COLS);
-  const i = all.findIndex((t) => t.kegiatanId === who.kegiatanId && cocok_(t, req.nama, req.nip));
-  if (i < 0) {
+  const diKegiatan = all.filter((t) => t.kegiatanId === who.kegiatanId);
+  if (!diKegiatan.length) return testorPayload_(who.kegiatanId);
+  if (!String(req.nama || '').trim() || !normNip_(req.nip)) throw fail_('perlu_nama', 'Kegiatan ini memakai penugasan testor. Pilih nama Anda dan isi NIP.');
+  const idx = all.map((t, i) => (t.kegiatanId === who.kegiatanId && cocok_(t, req.nama, req.nip) ? i : -1)).filter((i) => i >= 0);
+  if (!idx.length) {
     if (!testorAktif_().some((t) => cocok_(t, req.nama, req.nip))) throw gagalVerifikasi_();
     throw fail_('forbidden', 'Anda tidak ditugaskan pada kegiatan dengan PIN ini. Hubungi admin.');
   }
-  if (!all[i].ttd) {
+  if (idx.some((i) => !all[i].ttd)) {
     if (!req.ttd) throw fail_('ttd_perlu', 'Tanda tangan diperlukan untuk kegiatan ini.');
-    all[i] = { ...all[i], ttd: cleanTtd_(req.ttd) };
+    const ttd = cleanTtd_(req.ttd);
+    idx.forEach((i) => { if (!all[i].ttd) all[i] = { ...all[i], ttd }; });
     rewrite_(SHEET.testor, TES_COLS, all);
   }
-  return { ...testorPayload_(who.kegiatanId), me: publicTestor_(all[i]) };
+  const tugas = idx.map((i) => publicTestor_(all[i]));
+  return { ...testorPayload_(who.kegiatanId), me: tugas[0], tugas };
 }
 
 /* ---------------- TTD peserta (pos TTD Peserta) ---------------- */
@@ -656,8 +680,9 @@ function simpanTtdPeserta_(req, who) {
   let testorId = '';
   if (who.role !== 'admin') {
     const daftar = listTestor_(req.kegiatanId);
-    const t = daftar.find((x) => x.id === String(req.testorId || ''));
-    if (daftar.length && (!t || t.pos !== 'TTD')) throw fail_('forbidden', 'Hanya petugas pos TTD Peserta yang dapat menyimpan tanda tangan peserta.');
+    const dipakai = daftar.find((x) => x.id === String(req.testorId || ''));
+    const t = dipakai && daftar.find((x) => orangSama_(x, dipakai) && x.pos === 'TTD');
+    if (daftar.length && !t) throw fail_('forbidden', 'Hanya petugas pos TTD Peserta yang dapat menyimpan tanda tangan peserta.');
     oleh = t ? t.nama : 'Testor';
     testorId = t ? t.id : '';
   }

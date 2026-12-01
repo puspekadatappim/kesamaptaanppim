@@ -42,11 +42,11 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
   await wire(admin, g, errs);
   const pg = await admin.newPage();
   await pg.goto(BASE);
-  await pg.click('#lg-admin');
+  await pg.waitForSelector('#login-form');
   await pg.fill('#login-pin', adminPin);
   await pg.click('#login-go');
   await pg.waitForSelector('#nav:not([hidden])');
-  console.log('admin login ok, empty:', (await pg.textContent('#v-rekap')).trim().slice(0, 25));
+  console.log('admin login ok, tab awal:', await pg.evaluate(() => document.body.dataset.tab), '|', (await pg.textContent('#dash-stat')).trim().slice(0, 25));
   await pg.click('[data-open-new]');
   await pg.fill('#k-nama', 'Uji Coba E2E'); await pg.fill('#k-tanggal', '2026-12-08');
   await pg.click('#k-new button[type=submit]');
@@ -106,6 +106,19 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
   await pg.selectOption('#pg-pos', 'TTD');
   await pg.click('#pg-list tr:has-text("Agus Salim") button[data-pg]');
   await pg.waitForSelector('.ts-row:has-text("Agus Salim")');
+  // Budi juga bertugas di Push Up (2 pos). Sri juga di Lari untuk uji acak kelompok.
+  await pg.selectOption('#pg-warna', '');
+  await pg.selectOption('#pg-pos', 'B1');
+  await pg.click('#pg-list tr:has-text("Budi Santoso") button[data-pg]');
+  await pg.selectOption('#pg-pos', 'A');
+  await pg.click('#pg-list tr:has-text("Sri Wahyuni") button[data-pg]');
+  await pg.waitForFunction(() => document.querySelectorAll('.ts-row').length >= 5);
+  await pg.click('#ts-acak'); await pg.click('#ts-acak');
+  await pg.waitForFunction(() => /mendapat kelompok/.test(document.querySelector('#ts-msg').textContent));
+  console.log('acak kelompok:', await pg.textContent('#ts-msg'));
+  console.log('hasil acak Lari:', await pg.$$eval('.ts-pos:first-child .ts-row', (rs) => rs.map((r) => r.querySelector('.name').textContent + ' = ' + r.querySelector('select').value).join(' | ')));
+  await pg.selectOption('.ts-pos:first-child .ts-row:has-text("Budi Santoso") select[data-warna]', 'Merah');
+  await pg.waitForTimeout(400);
   await pg.waitForTimeout(300);
   console.log('penugasan:', await pg.$$eval('.ts-pos', (ps) => ps.map((p) => p.querySelector('h4').firstChild.textContent.trim() + ': ' + [...p.querySelectorAll('.ts-row')].map((r) => r.querySelector('.name').textContent + (r.querySelector('select').value ? ' (' + r.querySelector('select').value + ')' : '')).join(', ')).join(' | ')));
   await pg.screenshot({ path: process.argv[2] + '/e2e-admin-testor.png', fullPage: true });
@@ -118,13 +131,12 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
     await wire(ctx, g, errs, slowMs);
     const page = await ctx.newPage();
     await page.goto(BASE);
-    await page.waitForSelector(`#lg-nama button:has-text("${nama}")`);
-    await page.click(`#lg-nama button:has-text("${nama}")`);
-    await page.fill('#lg-nip', '0000');
-    await page.click('#lg-nip-go');
-    await page.waitForFunction(() => /tidak cocok/.test(document.querySelector('#lg-nip-msg').textContent));
-    await page.fill('#lg-nip', NIP[nama]);
-    await page.click('#lg-nip-go');
+    await page.waitForSelector('#login-form');
+    await page.fill('#lg-nama', nama); await page.fill('#lg-nip', '0000'); await page.fill('#login-pin', pinTestor);
+    await page.click('#login-go');
+    await page.waitForFunction(() => /tidak cocok/.test(document.querySelector('#login-msg').textContent));
+    await page.fill('#lg-nip', NIP[nama]); await page.fill('#login-pin', pinTestor);
+    await page.click('#login-go');
     await page.waitForSelector('#v-ttd:not([hidden])');
     const box = await page.locator('#ttd-canvas').boundingBox();
     await page.mouse.move(box.x + 40, box.y + 140);
@@ -132,8 +144,6 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
     for (let i = 1; i <= 12; i++) await page.mouse.move(box.x + 40 + i * 22, box.y + 140 - Math.sin(i / 2) * 60);
     await page.mouse.up();
     await page.click('#ttd-save');
-    await page.waitForSelector('[data-step="pin"]:not([hidden])');
-    await page.fill('#login-pin', pinTestor); await page.click('#login-go');
     await page.waitForSelector('#nav:not([hidden])');
     return page;
   }
@@ -161,7 +171,7 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
   await tp.waitForFunction(() => document.querySelector('#sync').textContent === 'Tersimpan', null, { timeout: 8000 });
   await tp.evaluate(() => { location.hash = 'garjas-b'; });
   await tp.waitForTimeout(200);
-  console.log('Budi mencoba buka Garjas B, tab aktif:', await tp.evaluate(() => document.body.dataset.tab));
+  console.log('Budi (2 pos) membuka Garjas B, tab aktif:', await tp.evaluate(() => document.body.dataset.tab), '| tombol pilihan pos tampak?', await tp.isVisible('#seg-b'));
 
   const sp = await masukTestor('Sri Wahyuni', 2500);
   await sp.waitForSelector('#cards-b .card');
@@ -239,6 +249,8 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
   const pdf = await arsipPage.pdf({ format: 'A4', preferCSSPageSize: true });
   console.log('arsip jadi PDF:', (pdf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length, 'halaman');
   console.log('footer:', await pg.textContent('.app-foot'));
+  await tp.evaluate(() => { location.hash = 'garjas-a'; });
+  await tp.waitForSelector('#cards-a .card');
   await tp.locator('#cards-a .card').nth(2).locator('[data-f=lariLebih]').fill('100');
   await tp.waitForFunction(() => /selesai/.test(document.querySelector('#banner').textContent), null, { timeout: 8000 });
   console.log('Budi mengisi setelah selesai:', await tp.textContent('#banner'), '| input terkunci:', await tp.locator('#cards-a input:disabled').count(), 'dari', await tp.locator('#cards-a input').count());
