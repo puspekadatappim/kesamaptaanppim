@@ -227,3 +227,71 @@ test('setup menambah judul kolom baru pada sheet lama tanpa mengubah data', () =
   assert.deepEqual(sh.getRange(1, 23, 1, 4).getValues()[0], ['olehA', 'olehB1', 'olehB2', 'olehB3']);
   assert.equal(admin('peserta.list', { kegiatanId: keg.id }).data.peserta.length, 2);
 });
+
+function siapMasuk() {
+  const s = siapTestor();
+  const [budi, sri, agus] = s.admin('testor.add', { kegiatanId: s.keg.id, rows: [
+    { nip: '198700000000000001', nama: 'Budi Santoso', pos: 'A' },
+    { nip: '198700000000000002', nama: 'Sri Wahyuni', pos: 'B1' },
+    { nip: '198700000000000003', nama: 'Agus Salim', pos: 'TTD' },
+  ] }).data.added;
+  return { ...s, budi, sri, agus };
+}
+
+test('daftar nama testor bisa dibaca tanpa PIN, tanpa NIP', () => {
+  const { g } = siapMasuk();
+  const res = g.post({ action: 'testor.nama' });
+  assert.equal(res.ok, true, res.error);
+  assert.deepEqual(res.data, ['Agus Salim', 'Budi Santoso', 'Sri Wahyuni']);
+});
+
+test('verifikasi NIP: cocok memberi status TTD, salah ditolak', () => {
+  const { g } = siapMasuk();
+  assert.equal(g.post({ action: 'testor.cek', nama: 'Budi Santoso', nip: '0000' }).code, 'auth');
+  const ok = g.post({ action: 'testor.cek', nama: 'budi santoso', nip: '1987 0000 0000 0000 01' });
+  assert.equal(ok.ok, true, ok.error);
+  assert.equal(ok.data.perluTtd, true);
+});
+
+test('masuk testor: nama + NIP + TTD + PIN kegiatan; TTD tersimpan sekali', () => {
+  const { g, keg, budi } = siapMasuk();
+  const masuk = (extra) => g.post({ action: 'testor.masuk', nama: 'Budi Santoso', nip: '198700000000000001', pin: keg.pinTestor, ...extra });
+  assert.equal(masuk({}).code, 'ttd_perlu', 'TTD wajib bila belum ada');
+  const res = masuk({ ttd: TTD });
+  assert.equal(res.ok, true, res.error);
+  assert.equal(res.data.role, 'testor');
+  assert.equal(res.data.me.id, budi.id);
+  assert.equal(res.data.me.pos, 'A');
+  assert.equal(masuk({}).ok, true, 'masuk berikutnya tidak perlu TTD lagi');
+  assert.equal(g.post({ action: 'testor.cek', nama: 'Budi Santoso', nip: '198700000000000001' }).data.perluTtd, false);
+  assert.equal(g.post({ action: 'testor.masuk', nama: 'Budi Santoso', nip: '198700000000000002', pin: keg.pinTestor, ttd: TTD }).code, 'auth', 'NIP orang lain ditolak');
+  assert.equal(g.post({ action: 'testor.masuk', nama: 'Budi Santoso', nip: '198700000000000001', pin: '999999', ttd: TTD }).code, 'auth', 'PIN salah ditolak');
+});
+
+test('pegawai yang tidak ditugaskan di kegiatan dengan PIN tersebut ditolak', () => {
+  const { g, admin, keg } = siapMasuk();
+  const lain = admin('kegiatan.save', { kegiatan: { periode: 'Lain' } }).data;
+  const res = g.post({ action: 'testor.masuk', nama: 'Budi Santoso', nip: '198700000000000001', pin: lain.pinTestor, ttd: TTD });
+  assert.equal(res.code, 'forbidden');
+  assert.ok(keg.id);
+});
+
+test('pos TTD Peserta menyimpan TTD peserta; data polling tetap ringan', () => {
+  const { g, admin, keg, ids, agus, sri } = siapMasuk();
+  const simpan = (testorId, pesertaId, ttd) => g.post({ action: 'peserta.ttdSimpan', pin: keg.pinTestor, kegiatanId: keg.id, testorId, pesertaId, ttd });
+  assert.equal(simpan(sri.id, ids[0], TTD).code, 'forbidden', 'hanya pos TTD Peserta');
+  assert.equal(simpan(agus.id, ids[0], 'x').code, 'invalid');
+  const res = simpan(agus.id, ids[0], TTD);
+  assert.equal(res.ok, true, res.error);
+  assert.equal(res.data.peserta.adaTtdPeserta, 'ya');
+  assert.equal(simpan(agus.id, ids[0], TTD).ok, true, 'TTD peserta boleh diulang');
+  const list = admin('peserta.list', { kegiatanId: keg.id }).data.peserta;
+  assert.equal(list.find((p) => p.id === ids[0]).adaTtdPeserta, 'ya');
+  assert.ok(!JSON.stringify(list).includes('base64'), 'gambar TTD tidak ikut polling');
+  const ambil = admin('peserta.ttdAmbil', { kegiatanId: keg.id }).data;
+  assert.deepEqual(ambil.map((x) => x.pesertaId), [ids[0]]);
+  assert.equal(ambil[0].ttd, TTD);
+  assert.equal(g.post({ action: 'peserta.ttdAmbil', pin: keg.pinTestor, kegiatanId: keg.id }).code, 'forbidden');
+  admin('peserta.delete', { kegiatanId: keg.id, ids: [ids[0]] });
+  assert.equal(admin('peserta.ttdAmbil', { kegiatanId: keg.id }).data.length, 0, 'TTD ikut terhapus bersama peserta');
+});

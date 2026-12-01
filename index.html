@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="app-version" content="202612011425">
+<meta name="app-version" content="202612011441">
 <title>Tes Kesamaptaan PPI Madiun</title>
 <link rel="icon" href="assets/logo.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=202612011425">
+<link rel="stylesheet" href="styles.css?v=202612011441">
 </head>
 <body>
 <header class="top gut">
@@ -31,28 +31,36 @@
   <a href="#lembar" data-tab="lembar" class="admin-only">Lembar Peserta</a>
   <a href="#peserta" data-tab="peserta" class="admin-only">Peserta</a>
   <a href="#testor" data-tab="testor" class="admin-only">Testor</a>
+  <a href="#ttdp" data-tab="ttdp">TTD Peserta</a>
   <a href="#norma" data-tab="norma">Norma &amp; Kalkulator</a>
 </div></nav>
 
 <main class="gut"><div class="wrap">
   <div class="banner" id="banner" hidden></div>
 
-  <section class="login" id="v-login" hidden>
-    <form id="login-form" autocomplete="off">
-      <h2>Masuk</h2>
-      <p class="note" style="margin:0">Masukkan PIN admin, atau PIN testor yang dibagikan untuk kegiatan ini.</p>
+  <section class="pilih" id="v-login" hidden>
+    <div data-step="nama">
+      <h2>Masuk sebagai testor</h2>
+      <p class="note" id="lg-info">Pilih nama Anda, lalu verifikasi dengan NIP.</p>
+      <label class="pilih-cari">Cari nama<input type="search" id="lg-q" placeholder="Ketik nama" autocomplete="off"></label>
+      <div class="pilih-grid" id="lg-nama"></div>
+      <p class="note" id="lg-nama-msg"></p>
+      <div class="row lg-alt"><button type="button" id="lg-admin">Masuk sebagai admin</button><button type="button" id="lg-pinsaja">Masuk dengan PIN kegiatan saja</button></div>
+    </div>
+    <form data-step="nip" id="lg-nip-form" autocomplete="off" hidden>
+      <h2 id="lg-nip-judul">Verifikasi</h2>
+      <p class="note">Masukkan NIP Anda untuk memastikan ini memang Anda.</p>
+      <input id="lg-nip" inputmode="numeric" aria-label="NIP" required>
+      <div class="row"><button class="primary" type="submit" id="lg-nip-go">Lanjut</button><button type="button" data-kembali>Bukan saya</button></div>
+      <p class="note" id="lg-nip-msg" style="margin:0"></p>
+    </form>
+    <form data-step="pin" id="login-form" autocomplete="off" hidden>
+      <h2 id="login-judul">PIN kegiatan</h2>
+      <p class="note" id="login-ket" style="margin:0">Masukkan PIN kegiatan yang dibagikan admin.</p>
       <input id="login-pin" inputmode="numeric" type="password" aria-label="PIN" required>
-      <button class="primary" type="submit" id="login-go">Masuk</button>
+      <div class="row"><button class="primary" type="submit" id="login-go">Masuk</button><button type="button" data-kembali>Kembali</button></div>
       <p class="note" id="login-msg" style="margin:0"></p>
     </form>
-  </section>
-
-  <section class="pilih" id="v-pilih" hidden>
-    <h2>Siapa Anda?</h2>
-    <p class="note">Pilih nama Anda. Halaman hanya menampilkan pos tes yang ditugaskan admin kepada Anda.</p>
-    <label class="pilih-cari">Cari nama<input type="search" id="pilih-q" placeholder="Ketik nama"></label>
-    <div id="pilih-list"></div>
-    <button type="button" id="pilih-batal">Ganti PIN</button>
   </section>
 
   <section class="pilih" id="v-ttd" hidden>
@@ -60,7 +68,7 @@
     <p class="note" id="ttd-who">Tanda tangan sekali untuk kegiatan ini. TTD akan ditempel pada lembar peserta di kolom seleksior.</p>
     <div class="ttd-pad"><canvas id="ttd-canvas" aria-label="Area tanda tangan: gores dengan jari"></canvas><span class="ttd-line">Tanda tangan di atas garis</span></div>
     <div class="row"><button type="button" id="ttd-clear">Ulangi</button><button type="button" class="primary" id="ttd-save" disabled>Simpan tanda tangan</button><span class="note" id="ttd-msg" style="margin:0"></span></div>
-    <button type="button" id="ttd-back" style="margin-top:14px">Bukan saya</button>
+    <button type="button" id="ttd-back" style="margin-top:14px">Kembali</button>
   </section>
 
   <div class="kbar" id="kbar" hidden>
@@ -106,8 +114,15 @@
     <div class="cards" id="cards-b" style="margin-top:16px"></div>
   </section>
 
+  <section id="v-ttdp" data-view="ttdp" hidden>
+    <h2>TTD Peserta</h2>
+    <p class="note">Setelah shuttle run, tunjukkan hasil kepada peserta lalu minta tanda tangan sebagai pengesahan. TTD tampil di kolom TTD PESERTA pada lembar hasil.</p>
+    <div class="cards" id="cards-ttd"></div>
+  </section>
+
   <section id="v-lembar" data-view="lembar" hidden>
-    <div class="row" style="justify-content:space-between;margin:0 0 6px"><h2>Lembar hasil per peserta</h2><button class="primary" id="lb-dl">Cetak lembar yang tampil</button></div>
+    <div class="row" style="justify-content:space-between;margin:0 0 6px"><h2>Lembar hasil per peserta</h2><span class="row" style="margin:0"><button id="lb-dl">Cetak lembar yang tampil</button><button class="primary" id="lb-arsip">Export arsip semua peserta</button></span></div>
+    <p class="note" id="lb-msg" style="margin:0 0 6px"></p>
     <p class="note">Format mengikuti Lembar Pengukuran Tes Kesamaptaan A dan B, satu peserta satu halaman A4 dengan kop dan footer resmi. Pakai filter di atas untuk memilih gelombang atau warna, lalu cetak atau simpan sebagai PDF dari jendela cetak.</p>
     <div id="lembar-list" class="sheets"></div>
   </section>
@@ -250,9 +265,22 @@
   </section>
 </div></main>
 
-<script src="config.js?v=202612011425"></script>
-<script src="api.js?v=202612011425"></script>
-<script src="scoring.js?v=202612011425"></script>
-<script src="app.js?v=202612011425"></script>
+<div class="modal" id="tp-modal" hidden role="dialog" aria-modal="true" aria-labelledby="tp-judul">
+  <div class="modal-box">
+    <h3 id="tp-judul">Tanda tangan peserta</h3>
+    <div id="tp-who"></div>
+    <div class="scroll"><table class="tp-hasil" id="tp-hasil"></table></div>
+    <p class="note" style="margin:6px 0">Peserta memeriksa hasil di atas, lalu tanda tangan sebagai pengesahan.</p>
+    <div class="ttd-pad"><canvas id="tp-canvas" aria-label="Area tanda tangan peserta: gores dengan jari"></canvas><span class="ttd-line">Tanda tangan peserta</span></div>
+    <div class="row"><button type="button" id="tp-clear">Ulangi</button><button type="button" class="primary" id="tp-save" disabled>Simpan</button><button type="button" id="tp-close">Batal</button><span class="note" id="tp-msg" style="margin:0"></span></div>
+  </div>
+</div>
+
+<footer class="app-foot gut"><div class="wrap"><img src="assets/logo.png" alt="Logo PPI Madiun"><span>© 2026 Pusat Pembangunan Karakter PPI Madiun</span></div></footer>
+
+<script src="config.js?v=202612011441"></script>
+<script src="api.js?v=202612011441"></script>
+<script src="scoring.js?v=202612011441"></script>
+<script src="app.js?v=202612011441"></script>
 </body>
 </html>

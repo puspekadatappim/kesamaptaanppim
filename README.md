@@ -10,7 +10,7 @@ Pedoman Pola Pengasuhan Taruna 2025 butir 6.5 dan Lampiran VII.
 | Peran | Cara masuk | Bisa |
 |---|---|---|
 | Admin | PIN admin (8 digit) | Membuat kegiatan, memilih peserta dari database taruna, membagi nomor dada, mencetak lembar, mengunduh rekap |
-| Testor | PIN kegiatan (6 digit) + pilih nama sendiri | Hanya mencatat pos yang ditugaskan admin (Garjas A, Push Up, Sit Up, atau Shuttle Run) |
+| Testor | Pilih nama → verifikasi NIP → tanda tangan → PIN kegiatan (6 digit) | Hanya pos yang ditugaskan admin: Garjas A, Push Up, Sit Up, Shuttle Run, atau TTD Peserta |
 | Layar TV | Link `?layar=KODE`, **tanpa login** | Melihat nilai live, 4 kuadran per prodi, gulir otomatis |
 
 Data pribadi taruna **tidak** disimpan di repo ini; semuanya ada di Google Sheet dan hanya bisa diambil lewat API dengan PIN.
@@ -47,14 +47,15 @@ Data pribadi taruna **tidak** disimpan di repo ini; semuanya ada di Google Sheet
 ## Alur di hari tes
 1. Admin membuat kegiatan, memilih peserta (per tingkat/prodi), membagi nomor dada.
 2. Di tab **Testor**, admin menugaskan pegawai ke tiap pos (opsional: warna kelompok untuk Garjas A).
-3. Admin membagikan **PIN kegiatan** ke petugas. Testor masuk, memilih namanya, dan hanya bisa mengisi posnya;
-   server menolak input di luar pos. Setelah memilih nama, testor membubuhkan **tanda tangan** sekali untuk kegiatan itu;
+3. Admin membagikan **PIN kegiatan** ke petugas. Testor memilih nama, memasukkan NIP, membubuhkan **tanda tangan**
+   (sekali per kegiatan), lalu PIN kegiatan; ia hanya bisa mengisi posnya dan server menolak input di luar pos.
+   Petugas pos **TTD Peserta** (setelah shuttle run) menunjukkan hasil kepada peserta lalu meminta tanda tangannya;
    TTD dan nama testor yang mengisi tiap pos otomatis tampil di kolom *TTD/NAMA SELEKSIOR* pada lembar peserta
    (admin bisa *Reset TTD* di tab Testor). Setiap input tercatat di sheet **Log** (waktu, testor, pos, peserta, perubahan).
    Mengganti PIN di akhir kegiatan menonaktifkan PIN lama. Kegiatan tanpa penugasan testor tetap bisa diisi dengan PIN saja.
 4. Buka **link layar TV** di browser TV/laptop → tombol *Layar penuh*.
 5. Testor mencatat di HP (Garjas A: putaran + kelebihan jarak; Garjas B: pilih pos).
-6. Admin mencetak lembar per peserta dan mengunduh rekap CSV.
+6. Admin mencetak lembar, atau **Export arsip semua peserta** (satu file HTML berisi seluruh lembar dan TTD, bisa dicetak ke PDF), dan per peserta dan mengunduh rekap CSV.
 
 ## Pengembangan
 ```bash

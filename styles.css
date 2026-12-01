@@ -290,3 +290,24 @@ body.role-testor .admin-only{display:none!important}
 .ttd-mini{height:30px;width:auto;background:#fff;border:1px solid var(--line);border-radius:4px}
 .sheet .ttdimg{display:block;height:30px;max-width:100%;margin:0 auto}
 .sheet .ttdnm{font-size:9px;line-height:1.1}
+
+/* Halaman masuk */
+.lg-alt{margin-top:22px;padding-top:14px;border-top:1px solid var(--line)}
+.lg-alt button{font-size:14px;min-height:38px;padding:6px 12px}
+#v-login input#lg-nip,#v-login input#login-pin{font:700 26px "Barlow Condensed",sans-serif;letter-spacing:.12em;text-align:center;width:100%;max-width:360px}
+#v-login form{display:grid;gap:12px;max-width:420px}
+/* Pos TTD Peserta */
+.card.tp{grid-template-columns:minmax(0,1fr) 22px auto}
+.card.tp button{min-height:38px;padding:4px 14px}
+.modal{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.55);display:grid;place-items:center;padding:12px max(12px,env(safe-area-inset-right,0px)) 12px max(12px,env(safe-area-inset-left,0px))}
+.modal-box{background:var(--bg);color:var(--ink);border-radius:14px;padding:16px;width:min(100%,560px);max-height:100%;overflow:auto;display:grid;gap:8px}
+.modal-box h3{margin:0}
+.tp-hasil{font-size:15px}
+.tp-hasil td,.tp-hasil th{padding:5px 6px}
+.tp-hasil td.low{background:var(--lowbg);color:var(--red)}
+.modal .ttd-pad{height:190px}
+/* Footer */
+.app-foot{border-top:1px solid var(--line);padding-block:14px 18px;color:var(--muted);font-size:13px}
+.app-foot .wrap{display:flex;align-items:center;gap:10px;justify-content:center}
+.app-foot img{height:26px;width:auto}
+body.kiosk .app-foot{display:none}

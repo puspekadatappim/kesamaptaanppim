@@ -16,12 +16,15 @@
  *   Kode layar     per kegiatan, untuk layar TV (hanya baca, tanpa login)
  */
 
-const SHEET = { kegiatan: 'Kegiatan', peserta: 'Peserta', taruna: 'Taruna', pegawai: 'Pegawai', testor: 'Testor', log: 'Log' };
+const SHEET = { kegiatan: 'Kegiatan', peserta: 'Peserta', taruna: 'Taruna', pegawai: 'Pegawai', testor: 'Testor', log: 'Log', ttdPeserta: 'TtdPeserta' };
 const KEG_COLS = ['id', 'periode', 'tanggal', 'kota', 'koordinator', 'nip', 'maxNo', 'pinTestor', 'kodeLayar', 'createdAt', 'updatedAt'];
 const PES_COLS = ['id', 'kegiatanId', 'nit', 'nama', 'jk', 'prodi', 'angkatan', 'tingkat', 'gelombang', 'warna', 'noDada', 'noFormulir',
   'usia', 'tensi', 'izin', 'lariPutaran', 'lariLebih', 'pushUp', 'sitUp', 'shuttle', 'createdAt', 'updatedAt',
   // Testor yang terakhir mengisi tiap pos (untuk TTD di lembar peserta). Kolom baru selalu ditambahkan di akhir.
-  'olehA', 'olehB1', 'olehB2', 'olehB3'];
+  'olehA', 'olehB1', 'olehB2', 'olehB3', 'adaTtdPeserta'];
+// TTD peserta disimpan di sheet terpisah agar data yang dibaca tiap polling tetap kecil.
+const TTP_COLS = ['pesertaId', 'kegiatanId', 'ttd', 'oleh', 'waktu'];
+const NAMA_TESTOR_HARI = 90; // nama testor dari kegiatan yang dibuat dalam 90 hari terakhir
 const NUM_FIELDS = {
   lariPutaran: [0, 12, true], lariLebih: [0, 599, true], pushUp: [0, 150, true], sitUp: [0, 150, true],
   shuttle: [5, 60, false], usia: [0, 99, true], tingkat: [0, 9, true], maxNo: [10, 990, true],
@@ -36,7 +39,7 @@ const TTD_PREFIX = 'data:image/png;base64,';
 const TTD_MAX = 45000; // batas aman isi satu sel Google Sheets (50.000 karakter)
 const LOG_COLS = ['waktu', 'kegiatanId', 'testorId', 'testor', 'pos', 'pesertaId', 'peserta', 'perubahan'];
 // Pos tes dan kolom nilai yang boleh diisi testor di pos tersebut.
-const POS_FIELDS = { A: ['lariPutaran', 'lariLebih'], B1: ['pushUp'], B2: ['sitUp'], B3: ['shuttle'] };
+const POS_FIELDS = { A: ['lariPutaran', 'lariLebih'], B1: ['pushUp'], B2: ['sitUp'], B3: ['shuttle'], TTD: [] };
 const LAYAR_FIELDS = ['id', 'nama', 'jk', 'prodi', 'gelombang', 'warna', 'noDada', 'izin', 'lariPutaran', 'lariLebih', 'pushUp', 'sitUp', 'shuttle', 'updatedAt'];
 const MAX_TEXT = 200;
 const LOCK_WAIT_MS = 20000;
@@ -51,6 +54,7 @@ function setup() {
   ensureSheet_(ss, SHEET.peserta, PES_COLS);
   ensureSheet_(ss, SHEET.testor, TES_COLS);
   ensureSheet_(ss, SHEET.log, LOG_COLS);
+  ensureSheet_(ss, SHEET.ttdPeserta, TTP_COLS);
   if (!ss.getSheetByName(SHEET.taruna)) ss.insertSheet(SHEET.taruna);
   if (!ss.getSheetByName(SHEET.pegawai)) ss.insertSheet(SHEET.pegawai);
   const props = PropertiesService.getScriptProperties();
@@ -143,6 +147,11 @@ const ROUTES = {
   'testor.update': (req) => { needAdmin_(req); return withLock_(() => updateTestor_(req.kegiatanId, req.id, req.patch || {})); },
   'testor.delete': (req) => { needAdmin_(req); return withLock_(() => deleteTestor_(req.kegiatanId, req.ids || [])); },
   'testor.ttd': (req) => { const who = needAccess_(req, req.kegiatanId); return withLock_(() => simpanTtd_(req.kegiatanId, req.testorId, req.ttd, who.role)); },
+  'testor.nama': () => namaTestor_(),
+  'testor.cek': (req) => cekTestor_(req),
+  'testor.masuk': (req) => withLock_(() => masukTestor_(req)),
+  'peserta.ttdSimpan': (req) => { const who = needAccess_(req, req.kegiatanId); return withLock_(() => simpanTtdPeserta_(req, who)); },
+  'peserta.ttdAmbil': (req) => { needAdmin_(req); return ambilTtdPeserta_(req.kegiatanId); },
   'peserta.delete': (req) => { needAdmin_(req); return withLock_(() => deletePeserta_(req.kegiatanId, req.ids || [])); },
 };
 
@@ -201,11 +210,15 @@ function login_(req) {
   const who = whoIs_(req);
   const all = listKegiatan_();
   if (who.role === 'admin') return { role: 'admin', kegiatan: all };
+  return testorPayload_(who.kegiatanId, all);
+}
+
+function testorPayload_(kegiatanId, all) {
   return {
     role: 'testor',
-    kegiatanId: who.kegiatanId,
-    kegiatan: all.filter((k) => k.id === who.kegiatanId).map(publicKegiatan_),
-    testor: listTestor_(who.kegiatanId).map(publicTestor_),
+    kegiatanId,
+    kegiatan: (all || listKegiatan_()).filter((k) => k.id === kegiatanId).map(publicKegiatan_),
+    testor: listTestor_(kegiatanId).map(publicTestor_),
   };
 }
 
@@ -321,6 +334,8 @@ function deleteKegiatan_(kegiatanId) {
   rewrite_(SHEET.peserta, PES_COLS, sisa);
   rewrite_(SHEET.kegiatan, KEG_COLS, keg.filter((k) => k.id !== kegiatanId));
   rewrite_(SHEET.testor, TES_COLS, readRows_(SHEET.testor, TES_COLS).filter((t) => t.kegiatanId !== kegiatanId));
+  sheetOrCreate_(SHEET.ttdPeserta, TTP_COLS);
+  rewrite_(SHEET.ttdPeserta, TTP_COLS, readRows_(SHEET.ttdPeserta, TTP_COLS).filter((t) => t.kegiatanId !== kegiatanId));
   bumpVersion_(kegiatanId);
   return { deletedPeserta: pes.length - sisa.length };
 }
@@ -448,6 +463,8 @@ function deletePeserta_(kegiatanId, ids) {
   const pes = readRows_(SHEET.peserta, PES_COLS);
   const sisa = pes.filter((p) => !(p.kegiatanId === kegiatanId && drop.has(p.id)));
   rewrite_(SHEET.peserta, PES_COLS, sisa);
+  sheetOrCreate_(SHEET.ttdPeserta, TTP_COLS);
+  rewrite_(SHEET.ttdPeserta, TTP_COLS, readRows_(SHEET.ttdPeserta, TTP_COLS).filter((t) => !(t.kegiatanId === kegiatanId && drop.has(t.pesertaId))));
   bumpVersion_(kegiatanId);
   return { deleted: pes.length - sisa.length, v: currentVersion_(kegiatanId) };
 }
@@ -563,4 +580,99 @@ function simpanTtd_(kegiatanId, testorId, ttd, role) {
   all[i] = { ...all[i], ttd: v };
   rewrite_(SHEET.testor, TES_COLS, all);
   return publicTestor_(all[i]);
+}
+
+/* ---------------- masuk testor: nama -> NIP -> TTD -> PIN kegiatan ---------------- */
+
+function normNip_(v) {
+  return String(v || '').replace(/\D/g, '');
+}
+
+function normNama_(v) {
+  return String(v || '').replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+function cocok_(t, nama, nip) {
+  return normNama_(t.nama) === normNama_(nama) && normNip_(t.nip) !== '' && normNip_(t.nip) === normNip_(nip);
+}
+
+/** Penugasan testor pada kegiatan yang dibuat dalam NAMA_TESTOR_HARI hari terakhir. */
+function testorAktif_() {
+  const batas = now_() - NAMA_TESTOR_HARI * 86400000;
+  const keg = new Set(readRows_(SHEET.kegiatan, KEG_COLS).filter((k) => (k.createdAt || 0) >= batas).map((k) => k.id));
+  sheetOrCreate_(SHEET.testor, TES_COLS);
+  return readRows_(SHEET.testor, TES_COLS).filter((t) => keg.has(t.kegiatanId));
+}
+
+function namaTestor_() {
+  return [...new Set(testorAktif_().map((t) => t.nama))].sort((a, b) => a.localeCompare(b, 'id'));
+}
+
+function gagalVerifikasi_() {
+  const { cache, n } = throttle_();
+  cache.put('fail', String(n + 1), 600);
+  return fail_('auth', 'Nama dan NIP tidak cocok. Periksa kembali NIP Anda.');
+}
+
+function cekTestor_(req) {
+  throttle_();
+  const list = testorAktif_().filter((t) => cocok_(t, req.nama, req.nip));
+  if (!list.length) throw gagalVerifikasi_();
+  return { nama: list[0].nama, perluTtd: list.some((t) => !t.ttd) };
+}
+
+function masukTestor_(req) {
+  const who = whoIs_(req);
+  if (who.role !== 'testor') throw fail_('forbidden', 'Gunakan PIN kegiatan, bukan PIN admin.');
+  const all = readRows_(SHEET.testor, TES_COLS);
+  const i = all.findIndex((t) => t.kegiatanId === who.kegiatanId && cocok_(t, req.nama, req.nip));
+  if (i < 0) {
+    if (!testorAktif_().some((t) => cocok_(t, req.nama, req.nip))) throw gagalVerifikasi_();
+    throw fail_('forbidden', 'Anda tidak ditugaskan pada kegiatan dengan PIN ini. Hubungi admin.');
+  }
+  if (!all[i].ttd) {
+    if (!req.ttd) throw fail_('ttd_perlu', 'Tanda tangan diperlukan untuk kegiatan ini.');
+    all[i] = { ...all[i], ttd: cleanTtd_(req.ttd) };
+    rewrite_(SHEET.testor, TES_COLS, all);
+  }
+  return { ...testorPayload_(who.kegiatanId), me: publicTestor_(all[i]) };
+}
+
+/* ---------------- TTD peserta (pos TTD Peserta) ---------------- */
+
+function simpanTtdPeserta_(req, who) {
+  let oleh = 'Admin';
+  let testorId = '';
+  if (who.role !== 'admin') {
+    const daftar = listTestor_(req.kegiatanId);
+    const t = daftar.find((x) => x.id === String(req.testorId || ''));
+    if (daftar.length && (!t || t.pos !== 'TTD')) throw fail_('forbidden', 'Hanya petugas pos TTD Peserta yang dapat menyimpan tanda tangan peserta.');
+    oleh = t ? t.nama : 'Testor';
+    testorId = t ? t.id : '';
+  }
+  const ttd = cleanTtd_(req.ttd);
+  const sh = sheet_(SHEET.peserta);
+  const last = sh.getLastRow();
+  const ids = last < 2 ? [] : sh.getRange(2, 1, last - 1, 2).getValues();
+  const idx = ids.findIndex((r) => String(r[0]) === String(req.pesertaId) && String(r[1]) === req.kegiatanId);
+  if (idx < 0) throw fail_('not_found', 'Peserta tidak ditemukan.');
+  const range = sh.getRange(idx + 2, 1, 1, PES_COLS.length);
+  const cur = {};
+  range.getValues()[0].forEach((v, i) => { cur[PES_COLS[i]] = cell_(PES_COLS[i], v); });
+  cur.adaTtdPeserta = 'ya';
+  cur.updatedAt = now_();
+  range.setValues([toRow_(PES_COLS, cur)]);
+
+  sheetOrCreate_(SHEET.ttdPeserta, TTP_COLS);
+  const rows = readRows_(SHEET.ttdPeserta, TTP_COLS).filter((r) => !(r.pesertaId === cur.id && r.kegiatanId === req.kegiatanId));
+  rows.push({ pesertaId: cur.id, kegiatanId: req.kegiatanId, ttd, oleh, waktu: waktu_() });
+  rewrite_(SHEET.ttdPeserta, TTP_COLS, rows);
+  appendLog_([[waktu_(), req.kegiatanId, testorId, oleh, testorId ? 'TTD' : '', cur.id, cur.nama, 'ttdPeserta=disimpan']]);
+  bumpVersion_(req.kegiatanId);
+  return { peserta: cur, v: currentVersion_(req.kegiatanId) };
+}
+
+function ambilTtdPeserta_(kegiatanId) {
+  sheetOrCreate_(SHEET.ttdPeserta, TTP_COLS);
+  return readRows_(SHEET.ttdPeserta, TTP_COLS).filter((r) => r.kegiatanId === kegiatanId).map((r) => ({ pesertaId: r.pesertaId, ttd: r.ttd }));
 }
