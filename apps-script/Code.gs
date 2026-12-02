@@ -163,6 +163,8 @@ const ROUTES = {
   'rompi.simpan': (req) => { needAdmin_(req); return withLock_(() => simpanRompi_(req.rows || [])); },
   'rompi.isi': (req) => { needAdmin_(req); return withLock_(() => isiRompi_(req.maxNo)); },
   'peserta.ttdAmbil': (req) => { needAdmin_(req); return ambilTtdPeserta_(req.kegiatanId); },
+  'koordinator.ttdAmbil': (req) => { needAdmin_(req); return ambilTtdKoordinator_(req.kegiatanId); },
+  'koordinator.ttdSimpan': (req) => { needAdmin_(req); return withLock_(() => simpanTtdKoordinator_(req.kegiatanId, req.nama, req.ttd)); },
   'peserta.delete': (req) => { needAdmin_(req); return withLock_(() => deletePeserta_(req.kegiatanId, req.ids || [])); },
 };
 
@@ -721,7 +723,7 @@ function simpanTtdPeserta_(req, who) {
 
 function ambilTtdPeserta_(kegiatanId) {
   sheetOrCreate_(SHEET.ttdPeserta, TTP_COLS);
-  return readRows_(SHEET.ttdPeserta, TTP_COLS).filter((r) => r.kegiatanId === kegiatanId).map((r) => ({ pesertaId: r.pesertaId, ttd: r.ttd }));
+  return readRows_(SHEET.ttdPeserta, TTP_COLS).filter((r) => r.kegiatanId === kegiatanId && r.pesertaId !== KOOR_TTD_ID).map((r) => ({ pesertaId: r.pesertaId, ttd: r.ttd }));
 }
 
 /* ---------------- kegiatan selesai ---------------- */
@@ -847,4 +849,26 @@ function pesertaKegiatan_(kegiatanId, v) {
     cache.put(key + '_n', String(parts), CACHE_PENDEK_S);
   }
   return rows;
+}
+
+/* ---------------- tanda tangan koordinator (disimpan di sheet TtdPeserta dengan id khusus) ---------------- */
+const KOOR_TTD_ID = '_koordinator';
+
+function ambilTtdKoordinator_(kegiatanId) {
+  sheetOrCreate_(SHEET.ttdPeserta, TTP_COLS);
+  const r = readRows_(SHEET.ttdPeserta, TTP_COLS).find((x) => x.kegiatanId === kegiatanId && x.pesertaId === KOOR_TTD_ID);
+  return r ? { ttd: r.ttd, oleh: r.oleh } : null;
+}
+
+/** ttd kosong = hapus. oleh = nama koordinator saat TTD dibuat; bila koordinator diganti, TTD lama tidak dipakai. */
+function simpanTtdKoordinator_(kegiatanId, nama, ttd) {
+  const v = ttd ? cleanTtd_(ttd) : '';
+  const oleh = String(nama || '').trim();
+  if (v && !oleh) throw fail_('invalid', 'Pilih koordinator terlebih dahulu.');
+  sheetOrCreate_(SHEET.ttdPeserta, TTP_COLS);
+  const rows = readRows_(SHEET.ttdPeserta, TTP_COLS).filter((x) => !(x.kegiatanId === kegiatanId && x.pesertaId === KOOR_TTD_ID));
+  if (v) rows.push({ pesertaId: KOOR_TTD_ID, kegiatanId, ttd: v, oleh, waktu: waktu_() });
+  rewrite_(SHEET.ttdPeserta, TTP_COLS, rows);
+  appendLog_([[waktu_(), kegiatanId, '', 'Admin', '', '', oleh, v ? 'ttdKoordinator=disimpan' : 'ttdKoordinator=dihapus']]);
+  return v ? { ttd: v, oleh } : null;
 }

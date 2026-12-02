@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="app-version" content="202612020706">
+<meta name="app-version" content="202612020726">
 <title>Tes Kesamaptaan PPI Madiun</title>
 <link rel="icon" href="assets/logo.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=202612020706">
+<link rel="stylesheet" href="styles.css?v=202612020726">
 </head>
 <body>
 <header class="top gut">
@@ -105,8 +105,15 @@
           <label class="wide">Nama kegiatan / periode<input id="m-periode"></label>
           <label>Tanggal tes<input id="m-tanggal" type="date"></label>
           <label>Kota<input id="m-kota" placeholder="Madiun"></label>
-          <label class="wide">Koordinator tes kesamaptaan<input id="m-koordinator" placeholder="Nama dan gelar"></label>
-          <label class="wide">NIP koordinator<input id="m-nip" inputmode="numeric"></label>
+          <label class="wide">Koordinator tes kesamaptaan<select id="m-koor-sel"></select></label>
+          <input type="hidden" id="m-koordinator">
+          <label class="wide">NIP koordinator<input id="m-nip" readonly placeholder="Terisi otomatis dari daftar pegawai"></label>
+        </div>
+        <div id="kr-box">
+          <p class="lbl">Tanda tangan koordinator <small id="kr-status"></small></p>
+          <img id="kr-img" class="kr-img" alt="Tanda tangan koordinator tersimpan" hidden>
+          <div class="ttd-pad"><canvas id="kr-canvas" aria-label="Area tanda tangan koordinator: gores dengan jari atau mouse"></canvas><span class="ttd-line">Tanda tangan koordinator</span></div>
+          <div class="row"><button type="button" id="kr-clear">Ulangi</button><button type="button" class="primary" id="kr-save" disabled>Simpan TTD koordinator</button><button type="button" class="danger" id="kr-hapus" hidden>Hapus TTD</button><span class="note" id="kr-msg" style="margin:0"></span></div>
         </div>
         <div class="row"><button type="button" class="danger" id="k-del">Hapus kegiatan ini</button><span class="note" id="k-del-msg" style="margin:0"></span></div>
       </div>
@@ -320,9 +327,9 @@
 
 <footer class="app-foot gut"><div class="wrap"><img src="assets/logo.png" alt="Logo PPI Madiun"><span>© 2026 Pusat Pembangunan Karakter PPI Madiun</span></div></footer>
 
-<script src="config.js?v=202612020706"></script>
-<script src="api.js?v=202612020706"></script>
-<script src="scoring.js?v=202612020706"></script>
-<script src="app.js?v=202612020706"></script>
+<script src="config.js?v=202612020726"></script>
+<script src="api.js?v=202612020726"></script>
+<script src="scoring.js?v=202612020726"></script>
+<script src="app.js?v=202612020726"></script>
 </body>
 </html>

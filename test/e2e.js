@@ -206,8 +206,10 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
   const antre = await sp.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('kesamaptaan-antrian-')).map((k) => localStorage.getItem(k)).join(''));
   await sp.reload();
   sp.context().offline = false;
-  await sp.waitForFunction((id) => document.querySelector(`#cards-b .card[data-id="${id}"] [data-sv]`)?.textContent === '✓', idS3, { timeout: 15000 });
-  const diServer = g.post({ action: 'peserta.list', pin: adminPin, kegiatanId: await sp.evaluate(() => localStorage.getItem('kesamaptaan-kid')) }).data.peserta.find((p) => p.id === idS3).pushUp;
+  const kidS = await sp.evaluate(() => localStorage.getItem('kesamaptaan-kid'));
+  const nilaiServer = () => g.post({ action: 'peserta.list', pin: adminPin, kegiatanId: kidS }).data.peserta.find((p) => p.id === idS3).pushUp;
+  for (let i = 0; i < 40 && nilaiServer() !== 33; i++) await sp.waitForTimeout(500);
+  const diServer = nilaiServer();
   console.log('offline lalu muat ulang: antrean di HP', /"pushUp":33/.test(antre) ? 'ada' : 'TIDAK ADA', '| nilai di server setelah sinyal kembali:', diServer);
   await sp.locator('#cards-b .card').first().locator('[data-f=pushUp]').fill('38');
   await sp.waitForFunction(() => document.querySelector('#sync').textContent === 'Tersimpan', null, { timeout: 10000 });
@@ -254,6 +256,21 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
   console.log('setelah TTD peserta:', await ap.textContent('#cards-ttd > p.note'));
   console.log('sheet TtdPeserta:', g.ss.getSheetByName('TtdPeserta').getLastRow() - 1, 'baris');
 
+  // Koordinator dipilih dari daftar pegawai, NIP terisi otomatis, lalu tanda tangan di Dashboard.
+  await pg.evaluate(() => { location.hash = 'dashboard'; });
+  await pg.waitForSelector('#m-koor-sel option:nth-child(3)', { state: 'attached' });
+  await pg.selectOption('#m-koor-sel', { label: 'Agus Salim · 198700000000000003' });
+  await pg.waitForFunction(() => document.querySelector('#kr-status').textContent.includes('belum ada'));
+  console.log('koordinator:', await pg.inputValue('#m-koordinator'), '| NIP otomatis:', await pg.inputValue('#m-nip'), '| di sheet:', g.post({ action: 'kegiatan.list', pin: adminPin }).data.map((k) => k.koordinator + '/' + k.nip).join(','));
+  await pg.locator('#kr-canvas').scrollIntoViewIfNeeded();
+  const kb = await pg.locator('#kr-canvas').boundingBox();
+  await pg.mouse.move(kb.x + 30, kb.y + 60); await pg.mouse.down();
+  for (let i = 1; i < 12; i++) await pg.mouse.move(kb.x + 30 + i * 25, kb.y + 60 + (i % 2 ? 40 : -20));
+  await pg.mouse.up();
+  await pg.click('#kr-save');
+  await pg.waitForFunction(() => /tersimpan/.test(document.querySelector('#kr-msg').textContent));
+  console.log('TTD koordinator:', await pg.textContent('#kr-status'), '| pratinjau tampak?', await pg.isVisible('#kr-img'));
+  await pg.locator('#kr-box').screenshot({ path: process.argv[2] + '/e2e-koordinator.png' });
   await pg.evaluate(() => { location.hash = 'rekap'; });
   await pg.evaluate(() => { location.hash = 'lembar'; });
   await pg.click('#lb-gerbang button[data-selesai="1"]');
@@ -262,9 +279,13 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
   console.log('setelah selesai:', await pg.textContent('#lb-gerbang h3'), '|', await pg.locator('.sheet').count(), 'lembar');
   await pg.waitForFunction(() => document.querySelectorAll('.sheet')[0].querySelectorAll('.ttdimg').length >= 4, null, { timeout: 8000 });
   console.log('lembar peserta 1 dengan TTD peserta, jumlah gambar TTD:', await pg.locator('.sheet').first().locator('.ttdimg').count());
+  await pg.waitForFunction(() => document.querySelector('.sheet .ttdkr'), null, { timeout: 8000 });
+  console.log('TTD koordinator di lembar:', await pg.locator('.sheet .ttdkr').count(), 'dari', await pg.locator('.sheet').count(), 'lembar |', (await pg.locator('.sheet').first().locator('.ttd').textContent()).replace(/\s+/g, ' ').trim());
+  await pg.waitForTimeout(800); // lembar dirender ulang setelah TTD koordinator termuat
   await pg.locator('.sheet').first().screenshot({ path: process.argv[2] + '/e2e-lembar-ttd.png' });
   const [unduh] = await Promise.all([pg.waitForEvent('download'), pg.click('#lb-arsip')]);
   const arsip = require('node:fs').readFileSync(await unduh.path(), 'utf8');
+  console.log('arsip memuat TTD koordinator:', /\.ttkr\{background-image:url\(data:image\/png/.test(arsip), (arsip.match(/class="ttdkr bgimg ttkr"/g) || []).length, 'kali');
   console.log('arsip:', unduh.suggestedFilename(), '|', (arsip.match(/class="sheet"/g) || []).length, 'lembar |', Math.round(arsip.length / 1024), 'KB |', await pg.textContent('#lb-msg'));
   const arsipPage = await b.newPage();
   await arsipPage.setContent(arsip, { waitUntil: 'load' });

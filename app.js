@@ -388,6 +388,74 @@ function baristestor(p) {
 }
 const assetUrl = (p) => new URL(p, location.href).href;
 const okTtd = (v) => /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(v || '');
+/** TTD koordinator: yang dibuat di Dashboard; bila belum ada tetapi koordinator juga testor kegiatan ini, pakai TTD testornya. */
+function ttdKoordinator() {
+  const nama = (meta().koordinator || '').trim();
+  if (!nama) return '';
+  if (S.ttdKoor && S.ttdKoor.oleh === nama && okTtd(S.ttdKoor.ttd)) return S.ttdKoor.ttd;
+  const t = S.tugas.find((x) => x.nama === nama && okTtd(x.ttd));
+  return t ? t.ttd : '';
+}
+function ttdKoorHtml(o) {
+  const t = ttdKoordinator();
+  if (!t) return '';
+  return o.arsip ? '<div class="ttdkr bgimg ttkr" role="img" aria-label="TTD koordinator"></div>' : `<img class="ttdkr" src="${t}" alt="TTD koordinator">`;
+}
+async function loadTtdKoor(paksa) {
+  if (!isAdmin() || noKegiatan() || (!paksa && S.ttdKoorKid === S.kid)) return;
+  const kid = S.kid;
+  try {
+    const r = await Api.call('koordinator.ttdAmbil', { pin: pin(), kegiatanId: kid });
+    if (kid !== S.kid) return;
+    S.ttdKoor = r; S.ttdKoorKid = kid;
+    drawKoor();
+  } catch (e) { showError(e); }
+}
+function drawKoor() {
+  const sel = $('#m-koor-sel');
+  const m = meta();
+  const cur = (m.koordinator || '').trim();
+  const peg = S.pegawai || [];
+  if (document.activeElement !== sel) {
+    const idx = peg.findIndex((g) => g.nama === cur);
+    sel.innerHTML = `<option value="">${S.pegawai ? '— pilih dari daftar pegawai —' : 'Memuat daftar pegawai…'}</option>` +
+      (cur && idx < 0 ? `<option value="x">${esc(cur)} (tidak ada di sheet Pegawai)</option>` : '') +
+      peg.map((g, i) => `<option value="${i}">${esc(g.nama)}${g.nip ? ' · ' + esc(g.nip) : ''}</option>`).join('');
+    sel.value = idx >= 0 ? String(idx) : (cur ? 'x' : '');
+  }
+  sel.disabled = noKegiatan();
+  $('#kr-box').hidden = noKegiatan();
+  const t = ttdKoordinator();
+  const milik = S.ttdKoor && S.ttdKoor.oleh === cur && okTtd(S.ttdKoor.ttd);
+  $('#kr-img').hidden = !t;
+  if (t) $('#kr-img').src = t;
+  $('#kr-status').textContent = !cur ? '· pilih koordinator dulu' : milik ? '· tersimpan, tampil di lembar peserta' : t ? '· memakai TTD testor yang sama; bisa diganti di bawah' : '· belum ada';
+  $('#kr-hapus').hidden = !milik;
+}
+function onKoorSel() {
+  const v = $('#m-koor-sel').value;
+  if (v === 'x') return;
+  const g = v === '' ? null : (S.pegawai || [])[Number(v)];
+  $('#m-koordinator').value = g ? g.nama : '';
+  $('#m-nip').value = g ? g.nip : '';
+  $('#m-koor-sel').blur();
+  saveMeta().then(drawKoor);
+}
+async function simpanTtdKoor(hapus) {
+  const nama = (meta().koordinator || '').trim();
+  const ttd = hapus ? '' : S.padKoor.ekspor();
+  if (!hapus && !ttd) { $('#kr-msg').textContent = 'Tanda tangan terlalu rumit, ulangi dengan goresan lebih sederhana.'; return; }
+  if (hapus && !confirm('Hapus tanda tangan koordinator?')) return;
+  $('#kr-msg').textContent = 'Menyimpan…';
+  try {
+    S.ttdKoor = await Api.call('koordinator.ttdSimpan', { pin: pin(), kegiatanId: S.kid, nama, ttd });
+    S.ttdKoorKid = S.kid;
+    S.padKoor.reset();
+    $('#kr-msg').textContent = hapus ? 'TTD dihapus.' : 'TTD tersimpan.';
+    S.keys.lb = '';
+    drawKoor();
+  } catch (e) { $('#kr-msg').textContent = e.message; }
+}
 /** o.arsip: kop, footer, dan TTD testor dirujuk lewat kelas CSS agar tiap gambar disematkan sekali dalam file arsip. */
 function sheetHtml(p, o = {}) {
   const h = G.hitung(p);
@@ -419,7 +487,7 @@ function sheetHtml(p, o = {}) {
     <table class="hs">${head('JUMLAH')}
       ${bRow(1, 'SIT-UP 1 MENIT', p.sitUp, 'Kali', h.nSit, 'B2')}${bRow(2, 'PUSH-UP 1 MENIT', p.pushUp, 'Kali', h.nPush, 'B1')}${bRow(3, 'SHUTTLE-RUN<br><b>* 3 KALI PUTARAN</b>', p.shuttle, 'Detik', h.nShuttle, 'B3', 2)}</table>
     <div class="sumr">Nilai B (rata-rata): <b>${val(h.rataB, 2) || '–'}</b> · NKA: <b>${val(h.nka, 2) || '–'}</b> · Huruf: <b>${esc(h.huruf || '–')}</b>${h.angka === null ? '' : ` (${fmt(h.angka, 2)})`} · Keterangan: <b>${esc(h.keterangan)}</b></div>
-    <div class="ttd">${esc((m.kota || 'Madiun').toUpperCase())}, ${esc(tglPanjang(m.tanggal).toUpperCase() || DOTS)}<br>KOORDINATOR TES KESAMAPTAAN<div class="sp"></div>${esc(m.koordinator || DOTS)}<br>NIP. ${esc(m.nip || DOTS)}</div>
+    <div class="ttd">${esc((m.kota || 'Madiun').toUpperCase())}, ${esc(tglPanjang(m.tanggal).toUpperCase() || DOTS)}<br>KOORDINATOR TES KESAMAPTAAN<div class="sp">${ttdKoorHtml(o)}</div>${esc(m.koordinator || DOTS)}<br>NIP. ${esc(m.nip || DOTS)}</div>
     ${o.arsip ? '<div class="footimg bgimg" role="img" aria-label="PPI Madiun bebas dari gratifikasi"></div>' : `<img class="footimg" src="${assetUrl('assets/footer.png')}" alt="PPI Madiun bebas dari gratifikasi">`}
   </div>`;
 }
@@ -444,7 +512,7 @@ function renderLembar() {
   renderGerbang();
   if (!selesai) { box.innerHTML = ''; S.keys.lb = ''; return; }
   const rows = filtered(false);
-  const sig = [S.kid, meta().selesai, S.tugas.length, S.ttdPeserta.size, rows.map((p) => p.id + ':' + p.updatedAt).join(',')].join('|');
+  const sig = [S.kid, meta().selesai, S.tugas.length, S.ttdPeserta.size, ttdKoordinator().length, meta().koordinator, rows.map((p) => p.id + ':' + p.updatedAt).join(',')].join('|');
   if (S.keys.lb === sig) return;
   S.keys.lb = sig;
   box.innerHTML = rows.map((p) => `<div>${sheetHtml(p)}<div class="row" style="margin-top:8px"><button type="button" data-sheet="${esc(p.id)}">Cetak lembar ini</button></div></div>`).join('') || '<p class="note">Tidak ada peserta yang cocok dengan filter.</p>';
@@ -497,7 +565,7 @@ function lembarDokumen(rows, judul, tambahanCss, o) {
 }
 async function printSheets(rows) {
   if (!rows.length) return;
-  await Promise.all([loadTugas(true), loadTtdPeserta()]);
+  await Promise.all([loadTugas(true), loadTtdPeserta(), loadTtdKoor(true)]);
   const doc = lembarDokumen(rows, 'Lembar Tes Kesamaptaan', '', {}) + '<script>window.onload=function(){setTimeout(function(){window.print()},300)}<\/script></body></html>';
   const w = window.open('', '_blank');
   if (!w) { showBanner('Jendela cetak diblokir browser. Izinkan pop-up untuk situs ini lalu coba lagi.'); return; }
@@ -512,12 +580,13 @@ async function exportArsip() {
   btn.disabled = true;
   btn.textContent = 'Menyiapkan arsip…';
   try {
-    await Promise.all([loadTugas(true), loadTtdPeserta()]);
+    await Promise.all([loadTugas(true), loadTtdPeserta(), loadTtdKoor(true)]);
     const rows = semua();
     if (!rows.length) { $('#lb-msg').textContent = 'Belum ada peserta.'; return; }
     const [kop, foot] = await Promise.all([dataUri('assets/kop.png'), dataUri('assets/footer.png')]);
     const ttCss = S.tugas.filter((t) => okTtd(t.ttd)).map((t) => `.tt-${t.id}{background-image:url(${t.ttd})}`).join('\n');
-    const css = `.kopimg.bgimg{aspect-ratio:1260/295;width:100%;background-image:url(${kop})}\n.footimg.bgimg{aspect-ratio:1205/148;width:100%;margin-top:auto;background-image:url(${foot})}\n${ttCss}`;
+    const kr = ttdKoordinator();
+    const css = `.kopimg.bgimg{aspect-ratio:1260/295;width:100%;background-image:url(${kop})}\n.footimg.bgimg{aspect-ratio:1205/148;width:100%;margin-top:auto;background-image:url(${foot})}\n${ttCss}${kr ? `\n.ttkr{background-image:url(${kr})}` : ''}`;
     const m = meta();
     const doc = lembarDokumen(rows, `Arsip Lembar Tes Kesamaptaan · ${m.periode || ''}`, css, { arsip: true }) + '</body></html>';
     const slug = String(m.periode || 'kegiatan').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -1321,6 +1390,9 @@ function renderDashboard() {
     ['TTD peserta', ps.filter((p) => p.adaTtdPeserta === 'ya').length],
     ['Status', m.selesai ? 'Selesai' : 'Berjalan'],
   ];
+  loadPegawai().then(drawKoor);
+  loadTtdKoor();
+  drawKoor();
   $('#dash-stat').innerHTML = stat.map(([k, v]) => `<div class="panel"><small class="note">${esc(k)}</small><b>${esc(v)}</b></div>`).join('');
 }
 
@@ -1515,7 +1587,7 @@ function renderTab() {
     renderLembar();
     if (meta().selesai && !S.lembarMuat) {
       S.lembarMuat = true;
-      Promise.all([loadTugas(true), loadTtdPeserta()]).then(() => { S.lembarMuat = false; S.keys.lb = ''; if (S.tab === 'lembar') renderLembar(); });
+      Promise.all([loadTugas(true), loadTtdPeserta(), loadTtdKoor(true)]).then(() => { S.lembarMuat = false; S.keys.lb = ''; if (S.tab === 'lembar') renderLembar(); });
     }
   }
   if (S.tab === 'peserta') { renderPesertaList(); renderRompi(); loadMaster().then(renderMaster); }
@@ -1526,8 +1598,10 @@ function route() {
   if (S.tab === 'layar') return;
   const h = location.hash.slice(1);
   const allowed = allowedTabs();
+  const prev = S.tab;
   S.tab = allowed.includes(h) ? h : allowed[0];
   renderTab();
+  if (S.tab === 'dashboard' && prev !== 'dashboard') requestAnimationFrame(() => S.padKoor.reset());
   if (S.tab === 'rekap' && isAdmin()) loadTugas(true).then((baru) => { if (baru && S.tab === 'rekap') renderRekap(); });
   if (S.tab === 'peserta' && isAdmin()) loadRompi(true).then((baru) => { if (baru && S.tab === 'peserta') { renderRompi(); renderVests(); } });
 }
@@ -1625,6 +1699,11 @@ function bindUi() {
   $('#login-form').addEventListener('submit', onLoginSubmit);
   S.padTestor = buatPad($('#ttd-canvas'), (ada) => { $('#ttd-save').disabled = !ada; });
   S.padPeserta = buatPad($('#tp-canvas'), (ada) => { $('#tp-save').disabled = !ada; });
+  S.padKoor = buatPad($('#kr-canvas'), (ada) => { $('#kr-save').disabled = !ada || !meta().koordinator; });
+  $('#m-koor-sel').addEventListener('change', onKoorSel);
+  $('#kr-clear').addEventListener('click', () => S.padKoor.reset());
+  $('#kr-save').addEventListener('click', () => simpanTtdKoor(false));
+  $('#kr-hapus').addEventListener('click', () => simpanTtdKoor(true));
   $('#ttd-clear').addEventListener('click', () => S.padTestor.reset());
   $('#ttd-save').addEventListener('click', onTtdSave);
   $('#ttd-back').addEventListener('click', () => { LG.ttd = ''; tampilLogin('form'); $('#login-msg').textContent = ''; });

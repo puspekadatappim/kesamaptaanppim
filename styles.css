@@ -339,3 +339,7 @@ body.kiosk .app-foot{display:none}
 
 #v-login .lbl{margin:0 0 6px;font-weight:600}#v-login .lbl small{font-weight:400;opacity:.75}
 #v-login input#lg-nip::placeholder,#v-login input#login-pin::placeholder{font:400 15px system-ui,sans-serif;letter-spacing:0}
+
+.lbl{margin:10px 0 6px;font-weight:600}.lbl small{font-weight:400;opacity:.75}
+.kr-img{display:block;max-width:240px;background:#fff;border:1px solid var(--line);border-radius:8px;padding:4px;margin-bottom:6px}
+.sheet .ttdkr{display:block;height:56px;width:180px;max-width:100%;margin:0 auto;object-fit:contain;-webkit-print-color-adjust:exact;print-color-adjust:exact}
