@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="app-version" content="202612020532">
+<meta name="app-version" content="202612020706">
 <title>Tes Kesamaptaan PPI Madiun</title>
 <link rel="icon" href="assets/logo.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=202612020532">
+<link rel="stylesheet" href="styles.css?v=202612020706">
 </head>
 <body>
 <header class="top gut">
@@ -44,11 +44,10 @@
       <h2>Masuk</h2>
       <p class="note" id="lg-info" style="margin:0">Testor: pilih nama, isi NIP dan PIN kegiatan. Admin: cukup isi PIN admin.</p>
       <div id="lg-pilih" hidden>
-        <label class="pilih-cari">Cari nama<input type="search" id="lg-cari" placeholder="Ketik sebagian nama" autocomplete="off"></label>
+        <p class="lbl">Nama testor <small id="lg-terpilih"></small></p>
         <div class="pilih-grid" id="lg-grid"></div>
       </div>
-      <label>Nama testor<input id="lg-nama" list="lg-nama-list" placeholder="Pilih kotak nama di atas, atau ketik" autocomplete="off"></label>
-      <datalist id="lg-nama-list"></datalist>
+      <input type="hidden" id="lg-nama">
       <label>NIP<input id="lg-nip" inputmode="numeric" autocomplete="off" placeholder="Kosongkan bila admin"></label>
       <label>PIN<input id="login-pin" inputmode="numeric" type="password" required></label>
       <button class="primary" type="submit" id="login-go">Masuk</button>
@@ -321,9 +320,9 @@
 
 <footer class="app-foot gut"><div class="wrap"><img src="assets/logo.png" alt="Logo PPI Madiun"><span>© 2026 Pusat Pembangunan Karakter PPI Madiun</span></div></footer>
 
-<script src="config.js?v=202612020532"></script>
-<script src="api.js?v=202612020532"></script>
-<script src="scoring.js?v=202612020532"></script>
-<script src="app.js?v=202612020532"></script>
+<script src="config.js?v=202612020706"></script>
+<script src="api.js?v=202612020706"></script>
+<script src="scoring.js?v=202612020706"></script>
+<script src="app.js?v=202612020706"></script>
 </body>
 </html>

@@ -115,7 +115,7 @@ async function poll() {
       onData();
     }
     S.v = res.v;
-    if (!S.loaded) { S.loaded = true; onData(); }
+    if (!S.loaded) { S.loaded = true; onData(); pulihkanAntrian(); }
     if ($('#banner').textContent.startsWith('Koneksi')) showBanner('');
     setSync();
   } catch (e) {
@@ -135,8 +135,29 @@ function refreshNow() { S.v = null; poll(); }
 function refreshCard(id) {
   $$('.card[data-id]').filter((c) => c.dataset.id === id).forEach(patchCard);
 }
+/* Nilai yang belum dikonfirmasi server disimpan juga di HP (localStorage), sehingga tidak hilang bila
+   browser tertutup, HP mati, atau halaman dimuat ulang; dikirim ulang otomatis saat aplikasi dibuka lagi. */
+const ANTRIAN_KEY = (kid) => 'kesamaptaan-antrian-' + kid;
+const KODE_PERMANEN = ['forbidden', 'not_found', 'auth', 'bad_request', 'locked', 'selesai'];
+function simpanAntrian() {
+  if (!S.kid) return;
+  const all = {};
+  S.sending.forEach((p, id) => { all[id] = { ...p }; });
+  S.pending.forEach((p, id) => { all[id] = { ...(all[id] || {}), ...p }; });
+  store.set(ANTRIAN_KEY(S.kid), Object.keys(all).length ? JSON.stringify(all) : null);
+}
+function pulihkanAntrian() {
+  let all = null;
+  try { all = JSON.parse(store.get(ANTRIAN_KEY(S.kid)) || 'null'); } catch { all = null; }
+  if (!all) return;
+  const ids = Object.keys(all).filter((id) => S.peserta.has(id));
+  ids.forEach((id) => { S.pending.set(id, { ...all[id], ...(S.pending.get(id) || {}) }); S.saved.set(id, 'saving'); flush(id); });
+  if (ids.length) showBanner(ids.length + ' nilai yang belum terkirim sebelumnya sedang dikirim ulang.');
+  simpanAntrian();
+}
 function queue(id, field, value) {
   S.pending.set(id, { ...(S.pending.get(id) || {}), [field]: value });
+  simpanAntrian();
   S.saved.set(id, 'saving');
   clearTimeout(S.timers.get(id));
   S.timers.set(id, setTimeout(() => flush(id), SAVE_DELAY_MS));
@@ -161,14 +182,19 @@ async function flush(id) {
       tandaiSelesai();
       return;
     }
-    S.pending.set(id, { ...patch, ...(S.pending.get(id) || {}) });
     S.saved.set(id, 'error');
-    if (e.code === 'network' || e.code === 'busy' || e.code === 'http') {
+    if (KODE_PERMANEN.includes(e.code)) {
+      showError(e);
+    } else {
+      // koneksi putus, server sibuk/timeout, atau jawaban Google tidak lengkap: kirim ulang sampai berhasil.
+      // Aman diulang karena isinya nilai akhir (bukan penambahan), jadi terkirim dua kali hasilnya tetap sama.
+      S.pending.set(id, { ...patch, ...(S.pending.get(id) || {}) });
       S.timers.set(id, setTimeout(() => flush(id), 3000));
-      showBanner('Belum tersimpan karena koneksi. Akan dicoba lagi otomatis.');
-    } else showError(e);
+      showBanner('Belum tersimpan karena koneksi/server sibuk. Dicoba lagi otomatis — jangan tutup aplikasi.');
+    }
   } finally {
     S.sending.delete(id);
+    simpanAntrian();
     S.inflight.delete(id);
     setSync();
     refreshCard(id);
@@ -301,6 +327,7 @@ const SAVE_ICON = { saving: ['…', 'Menyimpan'], saved: ['✓', 'Tersimpan'], e
 function tandaiSelesai() {
   if (!meta().selesai) S.kegiatan.set(S.kid, { ...meta(), selesai: Date.now() });
   S.pending.clear();
+  store.set(ANTRIAN_KEY(S.kid), null);
   showBanner('Kegiatan sudah dinyatakan selesai oleh admin. Input dikunci; nilai yang belum tersimpan tidak masuk. Hubungi admin bila perlu koreksi.');
   $$('#cards-a input, #cards-b input, #cards-a button, #cards-ttd button').forEach((el) => { el.disabled = true; });
 }
@@ -1360,23 +1387,21 @@ function tampilLogin(step) {
 async function loadNamaTestor() {
   try {
     LG.names = await Api.call('testor.nama');
-    $('#lg-nama-list').innerHTML = LG.names.map((n) => `<option value="${esc(n)}"></option>`).join('');
-  } catch (e) { LG.names = []; /* daftar nama hanya bantuan; masuk tetap bisa dengan mengetik nama */ }
+  } catch (e) { LG.names = []; /* tanpa daftar nama: kegiatan lama/admin tetap bisa masuk dengan PIN */ }
   drawNamaKotak();
 }
 function drawNamaKotak() {
   const names = LG.names || [];
   $('#lg-pilih').hidden = !names.length;
-  const q = $('#lg-cari').value.trim().toLowerCase();
   const dipilih = $('#lg-nama').value.trim();
-  $('#lg-grid').innerHTML = names.filter((n) => !q || n.toLowerCase().includes(q))
-    .map((n) => `<button type="button" data-nama="${esc(n)}" class="${n === dipilih ? 'dipilih' : ''}" aria-pressed="${n === dipilih}"><b>${esc(n)}</b></button>`).join('')
-    || '<p class="note" style="margin:0">Nama tidak ditemukan.</p>';
+  $('#lg-terpilih').textContent = dipilih ? '· dipilih: ' + dipilih : '· klik nama Anda (admin: lewati)';
+  $('#lg-grid').innerHTML = names
+    .map((n) => `<button type="button" data-nama="${esc(n)}" class="${n === dipilih ? 'dipilih' : ''}" aria-pressed="${n === dipilih}"><b>${esc(n)}</b></button>`).join('');
 }
 function onNamaKotak(e) {
   const b = e.target.closest('button[data-nama]');
   if (!b) return;
-  $('#lg-nama').value = b.dataset.nama;
+  $('#lg-nama').value = $('#lg-nama').value === b.dataset.nama ? '' : b.dataset.nama;
   drawNamaKotak();
   $('#lg-nip').focus();
 }
@@ -1564,6 +1589,7 @@ function showLogin(msg) {
   loadNamaTestor();
 }
 function logout() {
+  if ((S.pending.size || S.inflight.size) && !confirm('Masih ada nilai yang belum tersimpan di server. Tetap keluar? (nilai itu tetap disimpan di HP ini dan dikirim saat masuk lagi)')) return;
   S.session = null;
   S.me = null;
   S.tugasSaya = [];
@@ -1604,8 +1630,6 @@ function bindUi() {
   $('#ttd-back').addEventListener('click', () => { LG.ttd = ''; tampilLogin('form'); $('#login-msg').textContent = ''; });
   $('#ts-acak').addEventListener('click', onAcakKelompok);
   $('#lg-grid').addEventListener('click', onNamaKotak);
-  $('#lg-cari').addEventListener('input', drawNamaKotak);
-  $('#lg-nama').addEventListener('input', drawNamaKotak);
   $('#klp-cetak').addEventListener('click', cetakPlotting);
   $('#dash-cetak').addEventListener('click', cetakPlotting);
   $('#cards-ttd').addEventListener('click', (e) => { const b = e.target.closest('button[data-ttdp]'); if (b) bukaTtdPeserta(b.closest('[data-id]').dataset.id); });

@@ -26,6 +26,7 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
     const req = r.request();
     const body = req.method() === 'POST' ? JSON.parse(req.postData()) : null;
     // Simulasi Apps Script yang lambat menyimpan: data baru masuk sheet setelah jeda.
+    if (body && body.action === 'peserta.update' && ctx.offline) { r.abort('internetdisconnected'); return; }
     if (body && body.action === 'peserta.update' && slowWriteMs) await new Promise((ok) => setTimeout(ok, slowWriteMs));
     const out = body ? g.post(body) : g.get(Object.fromEntries(new URL(req.url()).searchParams));
     r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(out) });
@@ -195,6 +196,19 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
   await sp.waitForFunction(() => document.querySelectorAll('#cards-b .card')[1].querySelector('[data-sv]').textContent === '✓', null, { timeout: 10000 });
   await sp.waitForTimeout(2000);
   console.log('setelah tersimpan: nilai', await s1.locator('[data-f=pushUp]').inputValue(), '| status', await s1.locator('[data-sv]').textContent());
+  // Sinyal hilang saat menyimpan, lalu halaman tertutup/dimuat ulang: nilai harus tetap terkirim setelah sinyal kembali.
+  const s3 = sp.locator('#cards-b .card').nth(3);
+  const idS3 = await s3.getAttribute('data-id');
+  sp.context().offline = true;
+  await s3.locator('[data-f=pushUp]').fill('33');
+  await sp.locator('#cards-b .card').nth(4).locator('[data-f=pushUp]').click();
+  await sp.waitForTimeout(1500);
+  const antre = await sp.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('kesamaptaan-antrian-')).map((k) => localStorage.getItem(k)).join(''));
+  await sp.reload();
+  sp.context().offline = false;
+  await sp.waitForFunction((id) => document.querySelector(`#cards-b .card[data-id="${id}"] [data-sv]`)?.textContent === '✓', idS3, { timeout: 15000 });
+  const diServer = g.post({ action: 'peserta.list', pin: adminPin, kegiatanId: await sp.evaluate(() => localStorage.getItem('kesamaptaan-kid')) }).data.peserta.find((p) => p.id === idS3).pushUp;
+  console.log('offline lalu muat ulang: antrean di HP', /"pushUp":33/.test(antre) ? 'ada' : 'TIDAK ADA', '| nilai di server setelah sinyal kembali:', diServer);
   await sp.locator('#cards-b .card').first().locator('[data-f=pushUp]').fill('38');
   await sp.waitForFunction(() => document.querySelector('#sync').textContent === 'Tersimpan', null, { timeout: 10000 });
   const tolak = await sp.evaluate(async (pinT) => {

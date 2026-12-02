@@ -3,12 +3,18 @@
   'use strict';
   const cfg = root.KESAMAPTAAN_CONFIG || {};
 
+  const TIMEOUT_MS = cfg.TIMEOUT_MS || 45000;
+
   async function request(url, init) {
     let res;
+    const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => ctl.abort(), TIMEOUT_MS) : null;
     try {
-      res = await fetch(url, { redirect: 'follow', ...init });
+      res = await fetch(url, { redirect: 'follow', ...init, ...(ctl ? { signal: ctl.signal } : {}) });
     } catch (e) {
       throw { code: 'network', message: 'Tidak dapat terhubung ke server. Periksa koneksi internet.' };
+    } finally {
+      if (timer) clearTimeout(timer);
     }
     if (!res.ok) throw { code: 'http', message: 'Server menjawab ' + res.status + '.' };
     let body;

@@ -336,3 +336,6 @@ body.kiosk .app-foot{display:none}
 
 #lg-grid{max-height:46vh;overflow:auto;padding:2px}
 #lg-grid button.dipilih{background:var(--ink);color:var(--bg)}
+
+#v-login .lbl{margin:0 0 6px;font-weight:600}#v-login .lbl small{font-weight:400;opacity:.75}
+#v-login input#lg-nip::placeholder,#v-login input#login-pin::placeholder{font:400 15px system-ui,sans-serif;letter-spacing:0}
