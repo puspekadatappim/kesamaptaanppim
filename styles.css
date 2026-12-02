@@ -333,3 +333,6 @@ body.kiosk .app-foot{display:none}
 .dash-stat{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:10px}
 .dash-stat .panel{padding:12px 14px}
 .dash-stat b{display:block;font:700 34px/1.05 "Barlow Condensed",sans-serif}
+
+#lg-grid{max-height:46vh;overflow:auto;padding:2px}
+#lg-grid button.dipilih{background:var(--ink);color:var(--bg)}

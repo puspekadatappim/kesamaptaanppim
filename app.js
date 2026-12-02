@@ -99,10 +99,22 @@ async function poll() {
   S.polling = true;
   const kid = S.kid;
   try {
-    const res = await Api.call('peserta.list', { pin: pin(), kegiatanId: kid, v: S.v });
+    const since = S.v && S.since ? S.since : 0;
+    const res = await Api.call('peserta.list', { pin: pin(), kegiatanId: kid, v: S.v, since });
     if (kid !== S.kid) return;
+    if (!res.unchanged) {
+      if (res.delta) {
+        const next = new Map(S.peserta);
+        res.peserta.forEach((p) => { if (!(next.has(p.id) && (S.localAt.get(p.id) || 0) > (p.updatedAt || 0))) next.set(p.id, p); });
+        if (next.size !== res.jumlah) { S.v = null; S.since = 0; return; }
+        S.peserta = next;
+      } else {
+        S.peserta = mergeServer(res.peserta);
+      }
+      S.since = Math.max(0, ...[...S.peserta.values()].map((p) => p.updatedAt || 0));
+      onData();
+    }
     S.v = res.v;
-    if (!res.unchanged) { S.peserta = mergeServer(res.peserta); onData(); }
     if (!S.loaded) { S.loaded = true; onData(); }
     if ($('#banner').textContent.startsWith('Koneksi')) showBanner('');
     setSync();
@@ -1223,6 +1235,51 @@ async function onAcakKelompok() {
   drawTestor();
 }
 
+/* ---------- cetak daftar kelompok & testor (crosscheck manual) ---------- */
+function testorKelompok(pos, warna) {
+  return S.tugas.filter((t) => t.pos === pos && (t.warna || '').split(',').map((x) => x.trim()).includes(warna)).map((t) => t.nama);
+}
+async function cetakPlotting() {
+  if (noKegiatan()) return;
+  await loadTugas(true);
+  const m = meta();
+  const ps = semua();
+  const gels = uniq(ps.map((p) => String(p.gelombang || '')));
+  const kop = `<img src="${assetUrl('assets/kop.png')}" alt="Kop" style="width:100%">`;
+  const tabel = (list) => `<table class="t"><thead><tr><th style="width:5%">No</th><th style="width:9%">No. dada</th><th>Nama</th><th style="width:14%">NIT</th><th style="width:12%">Prodi</th><th style="width:5%">JK</th><th style="width:8%">Cek</th></tr></thead><tbody>` +
+    list.map((p, i) => `<tr><td>${i + 1}</td><td><b>${esc(p.noDada || '')}</b></td><td style="text-align:left">${esc(p.nama)}</td><td>${esc(p.nit || '')}</td><td>${esc(p.prodi || '')}</td><td>${esc(p.jk || '')}</td><td></td></tr>`).join('') + '</tbody></table>';
+  const ringkasTestor = Object.entries(POS).map(([kode, info]) => {
+    const list = S.tugas.filter((t) => t.pos === kode);
+    return `<tr><td style="text-align:left"><b>${esc(info.label)}</b></td><td style="text-align:left">${list.map((t) => esc(t.nama) + (t.warna ? ` <small>(${esc(t.warna)})</small>` : '')).join('<br>') || '–'}</td><td></td></tr>`;
+  }).join('');
+  const halamanTestor = `<section class="hal">${kop}<h2>DAFTAR PENUGASAN TESTOR</h2><p>${esc(m.periode || '')} · ${esc(tglPanjang(m.tanggal))}</p>
+    <table class="t"><thead><tr><th style="width:22%">Pos</th><th>Testor (kelompok)</th><th style="width:12%">Cek</th></tr></thead><tbody>${ringkasTestor}</tbody></table></section>`;
+  const halamanGel = gels.map((g) => {
+    const blok = G.WARNA_DADA.map((w) => {
+      const list = ps.filter((p) => String(p.gelombang) === g && p.warna === w).sort((a, b) => natural(a.noDada, b.noDada));
+      if (!list.length) return '';
+      const testor = [['A', 'Lari'], ['B1', 'Push up'], ['B2', 'Sit up']].map(([pos, label]) => `${label}: ${esc(testorKelompok(pos, w).join(', ') || '–')}`).join(' · ');
+      return `<h3><span class="w" style="${bibStyle(w)}">${esc(w)}</span> ${list.length} orang <small>· Testor ${testor}</small></h3>${tabel(list)}`;
+    }).join('');
+    return `<section class="hal">${kop}<h2>DAFTAR KELOMPOK GELOMBANG ${esc(g)}</h2><p>${esc(m.periode || '')} · ${esc(tglPanjang(m.tanggal))}</p>${blok}</section>`;
+  }).join('');
+  const tanpa = ps.filter((p) => !p.gelombang || !p.warna);
+  const halamanTanpa = tanpa.length ? `<section class="hal">${kop}<h2>PESERTA BELUM BERKELOMPOK (${tanpa.length})</h2>${tabel(tanpa)}</section>` : '';
+  const doc = `<!doctype html><html lang="id"><head><meta charset="utf-8"><title>Daftar kelompok · ${esc(m.periode || '')}</title><style>
+    @page{size:A4;margin:12mm 14mm}body{font:12px/1.35 Arial,sans-serif;color:#111;margin:0}
+    .hal{break-after:page;page-break-after:always}.hal:last-child{break-after:auto}
+    h2{font-size:15px;text-align:center;margin:8px 0 2px}p{text-align:center;margin:0 0 8px}
+    h3{font-size:13px;margin:12px 0 4px;break-after:avoid}h3 small{font-weight:400}
+    .w{display:inline-block;padding:1px 8px;border-radius:4px;background:var(--c);color:var(--cf);border:1px solid #0003;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    .t{width:100%;border-collapse:collapse}.t th,.t td{border:1px solid #111;padding:3px 5px;text-align:center}.t tr{break-inside:avoid}
+  </style></head><body>${halamanTestor}${halamanGel}${halamanTanpa}<script>window.onload=function(){setTimeout(function(){window.print()},300)}<\/script></body></html>`;
+  const w = window.open('', '_blank');
+  if (!w) { showBanner('Jendela cetak diblokir browser. Izinkan pop-up untuk situs ini lalu coba lagi.'); return; }
+  w.document.open();
+  w.document.write(doc);
+  w.document.close();
+}
+
 /* ---------- dashboard admin ---------- */
 function renderDashboard() {
   if (noKegiatan()) { $('#dash-stat').innerHTML = emptyState(); return; }
@@ -1290,7 +1347,7 @@ function buatPad(canvas, onGores) {
 }
 
 /* ---------- masuk: satu formulir (nama + NIP + PIN), TTD bila belum ada ---------- */
-const LG = { ttd: '', form: null };
+const LG = { ttd: '', form: null, names: null };
 function tampilLogin(step) {
   $('#v-login').hidden = step !== 'form';
   $('#v-ttd').hidden = step !== 'ttd';
@@ -1302,9 +1359,26 @@ function tampilLogin(step) {
 }
 async function loadNamaTestor() {
   try {
-    const names = await Api.call('testor.nama');
-    $('#lg-nama-list').innerHTML = names.map((n) => `<option value="${esc(n)}"></option>`).join('');
-  } catch (e) { /* daftar nama hanya bantuan; masuk tetap bisa dengan mengetik nama */ }
+    LG.names = await Api.call('testor.nama');
+    $('#lg-nama-list').innerHTML = LG.names.map((n) => `<option value="${esc(n)}"></option>`).join('');
+  } catch (e) { LG.names = []; /* daftar nama hanya bantuan; masuk tetap bisa dengan mengetik nama */ }
+  drawNamaKotak();
+}
+function drawNamaKotak() {
+  const names = LG.names || [];
+  $('#lg-pilih').hidden = !names.length;
+  const q = $('#lg-cari').value.trim().toLowerCase();
+  const dipilih = $('#lg-nama').value.trim();
+  $('#lg-grid').innerHTML = names.filter((n) => !q || n.toLowerCase().includes(q))
+    .map((n) => `<button type="button" data-nama="${esc(n)}" class="${n === dipilih ? 'dipilih' : ''}" aria-pressed="${n === dipilih}"><b>${esc(n)}</b></button>`).join('')
+    || '<p class="note" style="margin:0">Nama tidak ditemukan.</p>';
+}
+function onNamaKotak(e) {
+  const b = e.target.closest('button[data-nama]');
+  if (!b) return;
+  $('#lg-nama').value = b.dataset.nama;
+  drawNamaKotak();
+  $('#lg-nip').focus();
 }
 async function kirimMasuk() {
   const f = LG.form;
@@ -1529,6 +1603,11 @@ function bindUi() {
   $('#ttd-save').addEventListener('click', onTtdSave);
   $('#ttd-back').addEventListener('click', () => { LG.ttd = ''; tampilLogin('form'); $('#login-msg').textContent = ''; });
   $('#ts-acak').addEventListener('click', onAcakKelompok);
+  $('#lg-grid').addEventListener('click', onNamaKotak);
+  $('#lg-cari').addEventListener('input', drawNamaKotak);
+  $('#lg-nama').addEventListener('input', drawNamaKotak);
+  $('#klp-cetak').addEventListener('click', cetakPlotting);
+  $('#dash-cetak').addEventListener('click', cetakPlotting);
   $('#cards-ttd').addEventListener('click', (e) => { const b = e.target.closest('button[data-ttdp]'); if (b) bukaTtdPeserta(b.closest('[data-id]').dataset.id); });
   $('#tp-clear').addEventListener('click', () => S.padPeserta.reset());
   $('#tp-save').addEventListener('click', simpanTtdPeserta);

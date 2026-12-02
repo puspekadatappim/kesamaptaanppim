@@ -27,6 +27,7 @@ Data pribadi taruna **tidak** disimpan di repo ini; semuanya ada di Google Sheet
 5. Buka sheet **Taruna**, tempel seluruh isi Excel database taruna (baris pertama judul kolom:
    `Angkatan, NIT, Nama, Jenis Kelamin, Tingkat, Program Studi, Jenis, Status, ...`). Hanya status **Aktif** yang dipakai.
    Buka sheet **Pegawai**, tempel daftar pegawai (baris pertama judul kolom minimal `Nama`; `NIP` dan `Jabatan`/`Unit` dipakai bila ada).
+   Personel TNI/Polri cukup ditambahkan sebagai baris baru di sheet **Pegawai**: isi NRP di kolom `NIP` (judul kolom boleh `NIP/NRP` atau `NRP`).
 6. **Terapkan → Deployment baru** → jenis **Aplikasi web**:
    - Jalankan sebagai: **Saya**
    - Yang memiliki akses: **Siapa saja**
@@ -54,6 +55,7 @@ Data pribadi taruna **tidak** disimpan di repo ini; semuanya ada di Google Sheet
    membagi warna kelompok secara acak dan rata untuk Garjas A, Push Up, dan Sit Up.
    Testor langsung terbuka di kelompok dan gelombang yang belum selesai, tetapi tetap bisa pindah kelompok bila ada testor berhalangan.
    Panel **Susun kelompok** (tab Peserta) menambah anggota kelompok dengan nomor dada bebas, misalnya Merah 1–10 dan 71.
+   Tombol **Cetak daftar kelompok (crosscheck)** (tab Peserta dan Dashboard) mencetak penugasan testor per pos dan daftar peserta per gelombang/warna dengan kolom centang.
 3. Admin membagikan **PIN kegiatan** ke petugas. Testor memilih nama, memasukkan NIP, membubuhkan **tanda tangan**
    (sekali per kegiatan), lalu PIN kegiatan; ia hanya bisa mengisi posnya dan server menolak input di luar pos.
    Petugas pos **TTD Peserta** (setelah shuttle run) menunjukkan hasil kepada peserta lalu meminta tanda tangannya;

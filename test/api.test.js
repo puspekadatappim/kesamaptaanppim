@@ -368,3 +368,30 @@ test('satu formulir masuk: PIN admin lewat testor.masuk langsung menjadi admin',
   assert.equal(res.ok, true, res.error);
   assert.equal(res.data.role, 'admin');
 });
+
+test('polling hanya mengirim baris yang berubah sejak waktu tertentu', () => {
+  const { g, admin, keg, ids } = siapTestor();
+  const awal = admin('peserta.list', { kegiatanId: keg.id }).data;
+  const batas = Math.max(...awal.peserta.map((p) => p.updatedAt)) + 1;
+  while (Date.now() <= batas) { /* tunggu jam bergeser agar perubahan berikutnya lebih baru */ }
+  admin('peserta.updateMany', { kegiatanId: keg.id, updates: [{ id: ids[1], patch: { pushUp: 20 } }] });
+  const res = admin('peserta.list', { kegiatanId: keg.id, v: awal.v, since: batas }).data;
+  assert.equal(res.delta, true);
+  assert.equal(res.jumlah, 2);
+  assert.deepEqual(res.peserta.map((p) => p.id), [ids[1]]);
+  assert.equal(admin('peserta.list', { kegiatanId: keg.id, v: res.v, since: batas }).data.unchanged, true);
+});
+
+test('PIN kegiatan yang diganti langsung berlaku walau data kegiatan disimpan di cache', () => {
+  const { g, admin, keg } = siapTestor();
+  assert.equal(g.post({ action: 'login', pin: keg.pinTestor }).data.role, 'testor');
+  const baru = admin('kegiatan.resetPin', { kegiatanId: keg.id }).data;
+  assert.equal(g.post({ action: 'login', pin: keg.pinTestor }).code, 'auth');
+  assert.equal(g.post({ action: 'login', pin: baru.pinTestor }).data.role, 'testor');
+});
+
+test('pegawai TNI dengan kolom NRP terbaca sebagai NIP', () => {
+  const { g, admin } = siap();
+  g.ss.getSheetByName('Pegawai').getRange(1, 1, 2, 3).setValues([['NIP/NRP', 'Nama', 'Unit'], ['21950123450573', 'Serka Joko', 'TNI']]);
+  assert.deepEqual(admin('pegawai.list').data, [{ nip: '21950123450573', nama: 'Serka Joko', jabatan: 'TNI' }]);
+});

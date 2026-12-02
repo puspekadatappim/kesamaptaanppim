@@ -139,7 +139,7 @@ const ROUTES = {
   'kegiatan.resetPin': (req) => { needAdmin_(req); return withLock_(() => resetPinTestor_(req.kegiatanId)); },
   'kegiatan.delete': (req) => { needAdmin_(req); return withLock_(() => deleteKegiatan_(req.kegiatanId)); },
   'taruna.list': (req) => { needAdmin_(req); return listTaruna_(); },
-  'peserta.list': (req) => { needAccess_(req, req.kegiatanId); return listPeserta_(req.kegiatanId, req.v); },
+  'peserta.list': (req) => { needAccess_(req, req.kegiatanId); return listPeserta_(req.kegiatanId, req.v, req.since); },
   'peserta.add': (req) => { needAdmin_(req); return withLock_(() => addPeserta_(req.kegiatanId, req.rows || [])); },
   'peserta.update': (req) => {
     const who = needAccess_(req, req.kegiatanId);
@@ -197,7 +197,7 @@ function whoIs_(req) {
   const admin = PropertiesService.getScriptProperties().getProperty('ADMIN_PIN');
   if (pin && admin && pin === admin) return { role: 'admin' };
   if (pin) {
-    const k = readRows_(SHEET.kegiatan, KEG_COLS).find((x) => x.pinTestor && String(x.pinTestor) === pin);
+    const k = kegiatanCache_().find((x) => x.pinTestor && String(x.pinTestor) === pin);
     if (k) return { role: 'testor', kegiatanId: k.id };
   }
   cache.put('fail', String(n + 1), 600);
@@ -263,6 +263,7 @@ function toRow_(cols, o) {
 }
 
 function rewrite_(name, cols, objs) {
+  tandaiUbah_(name);
   const sh = sheet_(name);
   const last = sh.getLastRow();
   if (last > 1) sh.getRange(2, 1, last - 1, cols.length).clearContent();
@@ -301,7 +302,7 @@ function publicKegiatan_(k) {
 }
 
 function listKegiatan_() {
-  return readRows_(SHEET.kegiatan, KEG_COLS).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  return kegiatanCache_().slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 }
 
 function uniquePin_(existing) {
@@ -325,6 +326,7 @@ function saveKegiatan_(input) {
   if (!patch.periode) throw fail_('invalid', 'Nama kegiatan wajib diisi.');
   const k = { id: Utilities.getUuid(), kota: 'Madiun', maxNo: 50, ...patch, pinTestor: uniquePin_(all), kodeLayar: randomCode_(12), createdAt: now_(), updatedAt: now_() };
   sheet_(SHEET.kegiatan).appendRow(toRow_(KEG_COLS, k));
+  tandaiUbah_(SHEET.kegiatan);
   return k;
 }
 
@@ -395,16 +397,19 @@ function bumpVersion_(kegiatanId) {
   cache.put(versionKey_(kegiatanId), String(Math.max(now_(), prev + 1)), CACHE_TTL_S);
 }
 
-function listPeserta_(kegiatanId, knownVersion) {
+/** since (ms): hanya kirim baris yang berubah setelah waktu itu, plus jumlah total agar klien bisa memeriksa kelengkapan. */
+function listPeserta_(kegiatanId, knownVersion, since) {
   const v = currentVersion_(kegiatanId);
   if (knownVersion && String(knownVersion) === v) return { v, unchanged: true };
-  return { v, peserta: readRows_(SHEET.peserta, PES_COLS).filter((p) => p.kegiatanId === kegiatanId) };
+  const rows = pesertaKegiatan_(kegiatanId, v);
+  if (Number(since) > 0) return { v, delta: true, jumlah: rows.length, peserta: rows.filter((p) => (p.updatedAt || 0) >= Number(since)) };
+  return { v, peserta: rows };
 }
 
 function layar_(req) {
   const kode = String(req.k || '').trim();
   if (!kode) throw fail_('auth', 'Kode layar wajib diisi.');
-  const k = readRows_(SHEET.kegiatan, KEG_COLS).find((x) => x.kodeLayar === kode);
+  const k = kegiatanCache_().find((x) => x.kodeLayar === kode);
   if (!k) throw fail_('auth', 'Kode layar tidak valid.');
   const res = listPeserta_(k.id, req.v);
   const out = { v: res.v, kegiatan: { periode: k.periode, tanggal: k.tanggal } };
@@ -510,7 +515,7 @@ function listPegawai_() {
   const values = sh.getRange(1, 1, sh.getLastRow(), sh.getLastColumn()).getValues();
   const head = values[0].map((h) => String(h).trim().toLowerCase());
   const col = (...names) => names.map((n) => head.indexOf(n)).find((i) => i >= 0);
-  const c = { nip: col('nip', 'nip/nik', 'nik'), nama: col('nama', 'nama pegawai', 'nama lengkap'), jabatan: col('jabatan', 'unit', 'unit kerja', 'bagian') };
+  const c = { nip: col('nip', 'nip/nrp', 'nrp/nip', 'nrp', 'nip/nik', 'nik'), nama: col('nama', 'nama pegawai', 'nama lengkap'), jabatan: col('jabatan', 'unit', 'unit kerja', 'bagian') };
   if (c.nama === undefined) throw fail_('setup', 'Sheet Pegawai harus punya kolom Nama di baris pertama.');
   return values.slice(1)
     .filter((r) => String(r[c.nama]).trim())
@@ -545,6 +550,7 @@ function addTestor_(kegiatanId, rows) {
   if (added.length) {
     const sh = sheetOrCreate_(SHEET.testor, TES_COLS);
     sh.getRange(sh.getLastRow() + 1, 1, added.length, TES_COLS.length).setValues(added.map((o) => toRow_(TES_COLS, o)));
+    tandaiUbah_(SHEET.testor);
   }
   return { added };
 }
@@ -634,7 +640,12 @@ function testorAktif_() {
 }
 
 function namaTestor_() {
-  return [...new Set(testorAktif_().map((t) => t.nama))].sort((a, b) => a.localeCompare(b, 'id'));
+  const cache = CacheService.getScriptCache();
+  const raw = cache.get(CACHE_NAMA);
+  if (raw) return JSON.parse(raw);
+  const names = [...new Set(testorAktif_().map((t) => t.nama))].sort((a, b) => a.localeCompare(b, 'id'));
+  cache.put(CACHE_NAMA, JSON.stringify(names), CACHE_PENDEK_S);
+  return names;
 }
 
 function gagalVerifikasi_() {
@@ -716,7 +727,7 @@ function ambilTtdPeserta_(kegiatanId) {
 /* ---------------- kegiatan selesai ---------------- */
 
 function cekTerbuka_(kegiatanId) {
-  const k = readRows_(SHEET.kegiatan, KEG_COLS).find((x) => x.id === kegiatanId);
+  const k = kegiatanCache_().find((x) => x.id === kegiatanId);
   if (k && k.selesai) throw fail_('selesai', 'Kegiatan sudah dinyatakan selesai oleh admin. Input dikunci.');
 }
 
@@ -785,4 +796,55 @@ function isiRompi_(maxNo) {
     for (let nomor = 1; nomor <= n; nomor += 1) if (!ada.has(warna + '#' + nomor)) tambah.push({ warna, nomor, status: 'Tersedia', catatan: '' });
   });
   return simpanRompi_(tambah);
+}
+
+/* ---------------- cache: hindari membuka spreadsheet di setiap polling ---------------- */
+// Membuka spreadsheet memakan 2-3 detik per panggilan. Data kegiatan (PIN, kode layar, status) dan
+// daftar nama testor jarang berubah, jadi disimpan di CacheService dan dihapus setiap kali sheet-nya ditulis.
+// Baris peserta per versi juga disimpan, sehingga hanya satu perangkat yang membaca sheet setelah ada perubahan.
+
+const CACHE_KEG = 'kegs';
+const CACHE_NAMA = 'namaTestor';
+const CACHE_PENDEK_S = 600;
+const CACHE_POTONG = 90000; // batas satu nilai CacheService 100 KB
+const CACHE_MAKS_POTONG = 20;
+
+function kegiatanCache_() {
+  const cache = CacheService.getScriptCache();
+  const raw = cache.get(CACHE_KEG);
+  if (raw) return JSON.parse(raw);
+  const rows = readRows_(SHEET.kegiatan, KEG_COLS);
+  const s = JSON.stringify(rows);
+  if (s.length < CACHE_POTONG) cache.put(CACHE_KEG, s, CACHE_PENDEK_S);
+  return rows;
+}
+
+function tandaiUbah_(name) {
+  if (name !== SHEET.kegiatan && name !== SHEET.testor) return;
+  const cache = CacheService.getScriptCache();
+  cache.remove(CACHE_KEG);
+  cache.remove(CACHE_NAMA);
+}
+
+function pesertaKegiatan_(kegiatanId, v) {
+  const cache = CacheService.getScriptCache();
+  const key = 'pr_' + kegiatanId + '_' + v;
+  const n = Number(cache.get(key + '_n') || 0);
+  if (n) {
+    let s = '';
+    for (let i = 0; i < n; i += 1) {
+      const part = cache.get(key + '_' + i);
+      if (part === null) { s = null; break; }
+      s += part;
+    }
+    if (s !== null) return JSON.parse(s);
+  }
+  const rows = readRows_(SHEET.peserta, PES_COLS).filter((p) => p.kegiatanId === kegiatanId);
+  const s = JSON.stringify(rows);
+  const parts = Math.max(1, Math.ceil(s.length / CACHE_POTONG));
+  if (parts <= CACHE_MAKS_POTONG) {
+    for (let i = 0; i < parts; i += 1) cache.put(key + '_' + i, s.slice(i * CACHE_POTONG, (i + 1) * CACHE_POTONG), CACHE_PENDEK_S);
+    cache.put(key + '_n', String(parts), CACHE_PENDEK_S);
+  }
+  return rows;
 }

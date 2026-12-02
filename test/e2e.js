@@ -119,6 +119,12 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
   console.log('hasil acak Lari:', await pg.$$eval('.ts-pos:first-child .ts-row', (rs) => rs.map((r) => r.querySelector('.name').textContent + ' = ' + r.querySelector('select').value).join(' | ')));
   await pg.selectOption('.ts-pos:first-child .ts-row:has-text("Budi Santoso") select[data-warna]', 'Merah');
   await pg.waitForTimeout(400);
+  await pg.evaluate(() => { location.hash = 'dashboard'; });
+  const [cetak] = await Promise.all([pg.waitForEvent('popup'), pg.click('#dash-cetak')]);
+  await cetak.waitForLoadState();
+  const isiCetak = await cetak.content();
+  console.log('cetak crosscheck:', (isiCetak.match(/DAFTAR KELOMPOK GELOMBANG \d/g) || []).join(', '), '|', (isiCetak.match(/<table/g) || []).length, 'tabel |', /PENUGASAN TESTOR/.test(isiCetak) ? 'ada halaman testor' : 'tanpa halaman testor', '|', (isiCetak.match(/Testor Lari: [^·<]*/) || [''])[0]);
+  await cetak.close();
   await pg.waitForTimeout(300);
   console.log('penugasan:', await pg.$$eval('.ts-pos', (ps) => ps.map((p) => p.querySelector('h4').firstChild.textContent.trim() + ': ' + [...p.querySelectorAll('.ts-row')].map((r) => r.querySelector('.name').textContent + (r.querySelector('select').value ? ' (' + r.querySelector('select').value + ')' : '')).join(', ')).join(' | ')));
   await pg.screenshot({ path: process.argv[2] + '/e2e-admin-testor.png', fullPage: true });
@@ -132,7 +138,9 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
     const page = await ctx.newPage();
     await page.goto(BASE);
     await page.waitForSelector('#login-form');
-    await page.fill('#lg-nama', nama); await page.fill('#lg-nip', '0000'); await page.fill('#login-pin', pinTestor);
+    await page.waitForSelector(`#lg-grid button[data-nama="${nama}"]`);
+    await page.click(`#lg-grid button[data-nama="${nama}"]`);
+    await page.fill('#lg-nip', '0000'); await page.fill('#login-pin', pinTestor);
     await page.click('#login-go');
     await page.waitForFunction(() => /tidak cocok/.test(document.querySelector('#login-msg').textContent));
     await page.fill('#lg-nip', NIP[nama]); await page.fill('#login-pin', pinTestor);

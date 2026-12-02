@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="app-version" content="202612011631">
+<meta name="app-version" content="202612020532">
 <title>Tes Kesamaptaan PPI Madiun</title>
 <link rel="icon" href="assets/logo.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=202612011631">
+<link rel="stylesheet" href="styles.css?v=202612020532">
 </head>
 <body>
 <header class="top gut">
@@ -43,7 +43,11 @@
     <form id="login-form" autocomplete="off">
       <h2>Masuk</h2>
       <p class="note" id="lg-info" style="margin:0">Testor: pilih nama, isi NIP dan PIN kegiatan. Admin: cukup isi PIN admin.</p>
-      <label>Nama testor<input id="lg-nama" list="lg-nama-list" placeholder="Ketik atau pilih nama" autocomplete="off"></label>
+      <div id="lg-pilih" hidden>
+        <label class="pilih-cari">Cari nama<input type="search" id="lg-cari" placeholder="Ketik sebagian nama" autocomplete="off"></label>
+        <div class="pilih-grid" id="lg-grid"></div>
+      </div>
+      <label>Nama testor<input id="lg-nama" list="lg-nama-list" placeholder="Pilih kotak nama di atas, atau ketik" autocomplete="off"></label>
       <datalist id="lg-nama-list"></datalist>
       <label>NIP<input id="lg-nip" inputmode="numeric" autocomplete="off" placeholder="Kosongkan bila admin"></label>
       <label>PIN<input id="login-pin" inputmode="numeric" type="password" required></label>
@@ -86,6 +90,7 @@
   <section id="v-dashboard" data-view="dashboard" hidden>
     <h2>Dashboard kegiatan</h2>
     <div class="dash-stat" id="dash-stat"></div>
+    <div class="row"><button type="button" id="dash-cetak">Cetak daftar kelompok & testor (crosscheck)</button></div>
     <div class="grid2" style="margin-top:16px">
       <div class="panel">
         <h3>Akses kegiatan</h3>
@@ -203,6 +208,7 @@
         <datalist id="klp-opsi"></datalist>
         <label style="flex:0 1 120px">No. dada<input id="klp-no" inputmode="numeric"></label>
         <button class="primary" type="submit" id="klp-go">Tambah</button>
+        <button type="button" id="klp-cetak">Cetak daftar kelompok (crosscheck)</button>
       </form>
       <p class="note" id="klp-msg" style="margin:8px 0 0"></p>
     </div>
@@ -315,9 +321,9 @@
 
 <footer class="app-foot gut"><div class="wrap"><img src="assets/logo.png" alt="Logo PPI Madiun"><span>© 2026 Pusat Pembangunan Karakter PPI Madiun</span></div></footer>
 
-<script src="config.js?v=202612011631"></script>
-<script src="api.js?v=202612011631"></script>
-<script src="scoring.js?v=202612011631"></script>
-<script src="app.js?v=202612011631"></script>
+<script src="config.js?v=202612020532"></script>
+<script src="api.js?v=202612020532"></script>
+<script src="scoring.js?v=202612020532"></script>
+<script src="app.js?v=202612020532"></script>
 </body>
 </html>
