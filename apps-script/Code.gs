@@ -164,7 +164,10 @@ const ROUTES = {
   'rompi.isi': (req) => { needAdmin_(req); return withLock_(() => isiRompi_(req.maxNo)); },
   'peserta.ttdAmbil': (req) => { needAdmin_(req); return ambilTtdPeserta_(req.kegiatanId); },
   'koordinator.ttdAmbil': (req) => { needAdmin_(req); return ambilTtdKoordinator_(req.kegiatanId); },
-  'koordinator.ttdSimpan': (req) => { needAdmin_(req); return withLock_(() => simpanTtdKoordinator_(req.kegiatanId, req.nama, req.ttd)); },
+  'koordinator.ttdSimpan': (req) => { needAdmin_(req); return withLock_(() => simpanTtdKoordinator_(req.kegiatanId, req.nama, req.ttd, 'Admin')); },
+  'koordinator.link': (req) => { needAdmin_(req); return withLock_(() => buatLinkKoor_(req.kegiatanId)); },
+  'koordinator.cek': (req) => cekLinkKoor_(req.token),
+  'koordinator.ttdKirim': (req) => withLock_(() => kirimTtdKoor_(req.token, req.ttd)),
   'peserta.delete': (req) => { needAdmin_(req); return withLock_(() => deletePeserta_(req.kegiatanId, req.ids || [])); },
 };
 
@@ -854,14 +857,65 @@ function pesertaKegiatan_(kegiatanId, v) {
 /* ---------------- tanda tangan koordinator (disimpan di sheet TtdPeserta dengan id khusus) ---------------- */
 const KOOR_TTD_ID = '_koordinator';
 
+/** TTD dari link koordinator; bila belum ada, TTD terakhir pegawai yang sama dari penugasan testor (kegiatan mana pun). */
 function ambilTtdKoordinator_(kegiatanId) {
+  const k = kegiatanCache_().find((x) => x.id === kegiatanId);
+  const nama = k ? String(k.koordinator || '').trim() : '';
   sheetOrCreate_(SHEET.ttdPeserta, TTP_COLS);
   const r = readRows_(SHEET.ttdPeserta, TTP_COLS).find((x) => x.kegiatanId === kegiatanId && x.pesertaId === KOOR_TTD_ID);
-  return r ? { ttd: r.ttd, oleh: r.oleh } : null;
+  if (r && r.oleh === nama) return { ttd: r.ttd, oleh: r.oleh, sumber: 'link' };
+  if (!nama) return null;
+  const t = readRows_(SHEET.testor, TES_COLS).filter((x) => x.nama === nama && x.ttd).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0];
+  return t ? { ttd: t.ttd, oleh: nama, sumber: 'pegawai' } : null;
+}
+
+const LINK_KOOR = 'ttdk_';
+
+function buatLinkKoor_(kegiatanId) {
+  const k = kegiatanCache_().find((x) => x.id === kegiatanId);
+  if (!k) throw fail_('not_found', 'Kegiatan tidak ditemukan.');
+  if (!String(k.koordinator || '').trim()) throw fail_('invalid', 'Pilih koordinator terlebih dahulu.');
+  const props = PropertiesService.getScriptProperties();
+  const lama = props.getProperty(LINK_KOOR + 'kid_' + kegiatanId);
+  if (lama) props.deleteProperty(LINK_KOOR + lama);
+  const token = randomCode_(24);
+  props.setProperty(LINK_KOOR + token, JSON.stringify({ kid: kegiatanId, nama: String(k.koordinator).trim() }));
+  props.setProperty(LINK_KOOR + 'kid_' + kegiatanId, token);
+  return { token };
+}
+
+function linkKoor_(token) {
+  const { cache, n } = throttle_();
+  const t = String(token || '');
+  const raw = /^[A-Za-z0-9]{16,40}$/.test(t) ? PropertiesService.getScriptProperties().getProperty(LINK_KOOR + t) : null;
+  if (!raw) {
+    cache.put('fail', String(n + 1), 600);
+    throw fail_('auth', 'Link tanda tangan tidak berlaku atau sudah dipakai. Minta link baru kepada admin.');
+  }
+  const d = JSON.parse(raw);
+  const k = kegiatanCache_().find((x) => x.id === d.kid);
+  if (!k) throw fail_('not_found', 'Kegiatan sudah dihapus.');
+  if (String(k.koordinator || '').trim() !== d.nama) throw fail_('auth', 'Koordinator kegiatan ini sudah diganti. Minta link baru kepada admin.');
+  return k;
+}
+
+function cekLinkKoor_(token) {
+  const k = linkKoor_(token);
+  return { periode: k.periode, tanggal: k.tanggal, koordinator: k.koordinator, nip: k.nip };
+}
+
+function kirimTtdKoor_(token, ttd) {
+  const k = linkKoor_(token);
+  if (!ttd) throw fail_('invalid', 'Tanda tangan masih kosong.');
+  simpanTtdKoordinator_(k.id, k.koordinator, ttd, 'Koordinator (link)');
+  const props = PropertiesService.getScriptProperties();
+  props.deleteProperty(LINK_KOOR + token);
+  props.deleteProperty(LINK_KOOR + 'kid_' + k.id);
+  return { ok: true };
 }
 
 /** ttd kosong = hapus. oleh = nama koordinator saat TTD dibuat; bila koordinator diganti, TTD lama tidak dipakai. */
-function simpanTtdKoordinator_(kegiatanId, nama, ttd) {
+function simpanTtdKoordinator_(kegiatanId, nama, ttd, label) {
   const v = ttd ? cleanTtd_(ttd) : '';
   const oleh = String(nama || '').trim();
   if (v && !oleh) throw fail_('invalid', 'Pilih koordinator terlebih dahulu.');
@@ -869,6 +923,6 @@ function simpanTtdKoordinator_(kegiatanId, nama, ttd) {
   const rows = readRows_(SHEET.ttdPeserta, TTP_COLS).filter((x) => !(x.kegiatanId === kegiatanId && x.pesertaId === KOOR_TTD_ID));
   if (v) rows.push({ pesertaId: KOOR_TTD_ID, kegiatanId, ttd: v, oleh, waktu: waktu_() });
   rewrite_(SHEET.ttdPeserta, TTP_COLS, rows);
-  appendLog_([[waktu_(), kegiatanId, '', 'Admin', '', '', oleh, v ? 'ttdKoordinator=disimpan' : 'ttdKoordinator=dihapus']]);
+  appendLog_([[waktu_(), kegiatanId, '', label || 'Admin', '', '', oleh, v ? 'ttdKoordinator=disimpan' : 'ttdKoordinator=dihapus']]);
   return v ? { ttd: v, oleh } : null;
 }

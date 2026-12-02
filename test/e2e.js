@@ -16,6 +16,7 @@ function seed(g) {
     ['198700000000000001', 'Budi Santoso', 'Pengasuh'],
     ['198700000000000002', 'Sri Wahyuni', 'Pengasuh'],
     ['198700000000000003', 'Agus Salim', 'Dosen'],
+    ['198700000000000004', 'Dewi Lestari', 'Kepala Pusat'],
   ]);
   return adminPin;
 }
@@ -211,6 +212,8 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
   for (let i = 0; i < 40 && nilaiServer() !== 33; i++) await sp.waitForTimeout(500);
   const diServer = nilaiServer();
   console.log('offline lalu muat ulang: antrean di HP', /"pushUp":33/.test(antre) ? 'ada' : 'TIDAK ADA', '| nilai di server setelah sinyal kembali:', diServer);
+  await sp.waitForSelector('#cards-b .card');
+  await sp.selectOption('#f-gel', '1'); await sp.selectOption('#f-warna', 'Merah');
   await sp.locator('#cards-b .card').first().locator('[data-f=pushUp]').fill('38');
   await sp.waitForFunction(() => document.querySelector('#sync').textContent === 'Tersimpan', null, { timeout: 10000 });
   const tolak = await sp.evaluate(async (pinT) => {
@@ -256,21 +259,43 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
   console.log('setelah TTD peserta:', await ap.textContent('#cards-ttd > p.note'));
   console.log('sheet TtdPeserta:', g.ss.getSheetByName('TtdPeserta').getLastRow() - 1, 'baris');
 
-  // Koordinator dipilih dari daftar pegawai, NIP terisi otomatis, lalu tanda tangan di Dashboard.
+  // Koordinator dipilih dari daftar pegawai, NIP terisi otomatis.
   await pg.evaluate(() => { location.hash = 'dashboard'; });
-  await pg.waitForSelector('#m-koor-sel option:nth-child(3)', { state: 'attached' });
+  await pg.waitForSelector('#m-koor-sel option:nth-child(4)', { state: 'attached' });
+  // Agus sudah punya TTD (dari tugas testor): tidak diminta lagi.
   await pg.selectOption('#m-koor-sel', { label: 'Agus Salim · 198700000000000003' });
-  await pg.waitForFunction(() => document.querySelector('#kr-status').textContent.includes('belum ada'));
+  await pg.waitForFunction(() => /TTD pegawai/.test(document.querySelector('#kr-status').textContent), null, { timeout: 8000 });
+  console.log('koordinator Agus:', await pg.inputValue('#m-nip'), '|', await pg.textContent('#kr-status'), '| tombol link tampak?', await pg.isVisible('#kr-link'));
+  // Dewi belum punya TTD: admin membuat link, Dewi tanda tangan di HP sendiri.
+  await pg.selectOption('#m-koor-sel', { label: 'Dewi Lestari · 198700000000000004' });
+  await pg.waitForFunction(() => /belum ada/.test(document.querySelector('#kr-status').textContent), null, { timeout: 8000 });
   console.log('koordinator:', await pg.inputValue('#m-koordinator'), '| NIP otomatis:', await pg.inputValue('#m-nip'), '| di sheet:', g.post({ action: 'kegiatan.list', pin: adminPin }).data.map((k) => k.koordinator + '/' + k.nip).join(','));
-  await pg.locator('#kr-canvas').scrollIntoViewIfNeeded();
-  const kb = await pg.locator('#kr-canvas').boundingBox();
-  await pg.mouse.move(kb.x + 30, kb.y + 60); await pg.mouse.down();
-  for (let i = 1; i < 12; i++) await pg.mouse.move(kb.x + 30 + i * 25, kb.y + 60 + (i % 2 ? 40 : -20));
-  await pg.mouse.up();
-  await pg.click('#kr-save');
-  await pg.waitForFunction(() => /tersimpan/.test(document.querySelector('#kr-msg').textContent));
-  console.log('TTD koordinator:', await pg.textContent('#kr-status'), '| pratinjau tampak?', await pg.isVisible('#kr-img'));
+  await pg.click('#kr-link');
+  await pg.waitForSelector('#kr-share:not([hidden])');
+  const linkTtd = await pg.textContent('#kr-url');
+  console.log('link TTD:', linkTtd.replace(/ttdk=.*/, 'ttdk=…'), '| WA:', (await pg.getAttribute('#kr-wa', 'href')).slice(0, 40) + '…', '| TG:', (await pg.getAttribute('#kr-tg', 'href')).slice(0, 30) + '…');
   await pg.locator('#kr-box').screenshot({ path: process.argv[2] + '/e2e-koordinator.png' });
+  const kc = await b.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  await wire(kc, g, errs);
+  const kp = await kc.newPage();
+  await kp.goto(linkTtd.replace(/^https?:\/\/[^/]+/, BASE.replace(/\/$/, '')));
+  await kp.waitForSelector('#ttdk-form:not([hidden])');
+  console.log('HP koordinator:', (await kp.textContent('#ttdk-info')).replace(/\s+/g, ' ').trim(), '| nav tampak?', await kp.isVisible('#nav'));
+  const kb = await kp.locator('#ttdk-canvas').boundingBox();
+  await kp.mouse.move(kb.x + 30, kb.y + 90); await kp.mouse.down();
+  for (let i = 1; i < 12; i++) await kp.mouse.move(kb.x + 30 + i * 25, kb.y + 90 + (i % 2 ? 40 : -20));
+  await kp.mouse.up();
+  await kp.screenshot({ path: process.argv[2] + '/e2e-hp-koordinator.png' });
+  await kp.click('#ttdk-save');
+  await kp.waitForFunction(() => /Terima kasih/.test(document.querySelector('#ttdk-info').textContent));
+  await kp.reload();
+  await kp.waitForFunction(() => /tidak berlaku/.test(document.querySelector('#ttdk-info').textContent));
+  console.log('link dipakai ulang:', await kp.textContent('#ttdk-info'));
+  await kc.close();
+  await pg.evaluate(() => { location.hash = 'rekap'; });
+  await pg.evaluate(() => { location.hash = 'dashboard'; });
+  await pg.waitForFunction(() => /ditandatangani/.test(document.querySelector('#kr-status').textContent), null, { timeout: 25000 });
+  console.log('TTD koordinator:', await pg.textContent('#kr-status'), '| tombol link tampak?', await pg.isVisible('#kr-link'));
   await pg.evaluate(() => { location.hash = 'rekap'; });
   await pg.evaluate(() => { location.hash = 'lembar'; });
   await pg.click('#lb-gerbang button[data-selesai="1"]');

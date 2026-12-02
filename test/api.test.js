@@ -395,3 +395,34 @@ test('pegawai TNI dengan kolom NRP terbaca sebagai NIP', () => {
   g.ss.getSheetByName('Pegawai').getRange(1, 1, 2, 3).setValues([['NIP/NRP', 'Nama', 'Unit'], ['21950123450573', 'Serka Joko', 'TNI']]);
   assert.deepEqual(admin('pegawai.list').data, [{ nip: '21950123450573', nama: 'Serka Joko', jabatan: 'TNI' }]);
 });
+
+const TTD_UJI = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+
+test('TTD koordinator memakai TTD pegawai yang sudah tersimpan tanpa diminta lagi', () => {
+  const { admin, keg, budi } = siapMasuk();
+  admin('testor.ttd', { kegiatanId: keg.id, testorId: budi.id, ttd: TTD_UJI });
+  admin('kegiatan.save', { kegiatan: { id: keg.id, koordinator: 'Budi Santoso', nip: '198700000000000001' } });
+  const r = admin('koordinator.ttdAmbil', { kegiatanId: keg.id }).data;
+  assert.equal(r.sumber, 'pegawai');
+  assert.equal(r.ttd, TTD_UJI);
+});
+
+test('link TTD koordinator: tanpa PIN, sekali pakai, batal bila koordinator diganti', () => {
+  const { g, admin, keg } = siapMasuk();
+  assert.equal(admin('koordinator.link', { kegiatanId: keg.id }).code, 'invalid');
+  admin('kegiatan.save', { kegiatan: { id: keg.id, koordinator: 'Dewi Lestari', nip: '4' } });
+  assert.equal(admin('koordinator.ttdAmbil', { kegiatanId: keg.id }).data, null);
+  const lama = admin('koordinator.link', { kegiatanId: keg.id }).data.token;
+  const { token } = admin('koordinator.link', { kegiatanId: keg.id }).data;
+  assert.equal(g.post({ action: 'koordinator.cek', token: lama }).code, 'auth', 'link lama batal');
+  assert.equal(g.post({ action: 'koordinator.cek', token }).data.koordinator, 'Dewi Lestari');
+  assert.equal(g.post({ action: 'koordinator.ttdKirim', token, ttd: 'bukan-gambar' }).code, 'invalid');
+  assert.ok(g.post({ action: 'koordinator.ttdKirim', token, ttd: TTD_UJI }).ok);
+  assert.equal(g.post({ action: 'koordinator.ttdKirim', token, ttd: TTD_UJI }).code, 'auth', 'sekali pakai');
+  assert.deepEqual(admin('koordinator.ttdAmbil', { kegiatanId: keg.id }).data, { ttd: TTD_UJI, oleh: 'Dewi Lestari', sumber: 'link' });
+  assert.equal(admin('peserta.ttdAmbil', { kegiatanId: keg.id }).data.length, 0, 'TTD koordinator tidak ikut daftar TTD peserta');
+  const t2 = admin('koordinator.link', { kegiatanId: keg.id }).data.token;
+  admin('kegiatan.save', { kegiatan: { id: keg.id, koordinator: 'Orang Lain' } });
+  assert.equal(g.post({ action: 'koordinator.cek', token: t2 }).code, 'auth', 'koordinator diganti');
+  assert.equal(admin('koordinator.ttdAmbil', { kegiatanId: keg.id }).data, null, 'TTD Dewi tidak dipakai untuk koordinator lain');
+});

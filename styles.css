@@ -343,3 +343,4 @@ body.kiosk .app-foot{display:none}
 .lbl{margin:10px 0 6px;font-weight:600}.lbl small{font-weight:400;opacity:.75}
 .kr-img{display:block;max-width:240px;background:#fff;border:1px solid var(--line);border-radius:8px;padding:4px;margin-bottom:6px}
 .sheet .ttdkr{display:block;height:56px;width:180px;max-width:100%;margin:0 auto;object-fit:contain;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+a.btn{display:inline-flex;align-items:center;padding:9px 14px;border:1.5px solid var(--line);border-radius:10px;text-decoration:none;color:inherit;font-weight:600}

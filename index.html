@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="app-version" content="202612020726">
+<meta name="app-version" content="202612020744">
 <title>Tes Kesamaptaan PPI Madiun</title>
 <link rel="icon" href="assets/logo.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=202612020726">
+<link rel="stylesheet" href="styles.css?v=202612020744">
 </head>
 <body>
 <header class="top gut">
@@ -26,18 +26,27 @@
 <div class="strip"></div>
 <nav class="gut" id="nav" hidden><div class="wrap" id="tabs">
   <a href="#dashboard" data-tab="dashboard" class="admin-only">Dashboard</a>
-  <a href="#rekap" data-tab="rekap">Rekap</a>
-  <a href="#garjas-a" data-tab="garjas-a">Garjas A · Lari</a>
-  <a href="#garjas-b" data-tab="garjas-b">Garjas B</a>
-  <a href="#lembar" data-tab="lembar" class="admin-only">Lembar Peserta</a>
   <a href="#peserta" data-tab="peserta" class="admin-only">Peserta</a>
   <a href="#testor" data-tab="testor" class="admin-only">Testor</a>
+  <a href="#garjas-a" data-tab="garjas-a">Garjas A</a>
+  <a href="#garjas-b" data-tab="garjas-b">Garjas B</a>
+  <a href="#rekap" data-tab="rekap">Rekap</a>
+  <a href="#lembar" data-tab="lembar" class="admin-only">Lembar Peserta</a>
   <a href="#ttdp" data-tab="ttdp">TTD Peserta</a>
   <a href="#norma" data-tab="norma">Norma &amp; Kalkulator</a>
 </div></nav>
 
 <main class="gut"><div class="wrap">
   <div class="banner" id="banner" hidden></div>
+
+  <section class="pilih" id="v-ttdk" hidden>
+    <h2>Tanda tangan koordinator</h2>
+    <p class="note" id="ttdk-info">Memuat…</p>
+    <div id="ttdk-form" hidden>
+      <div class="ttd-pad"><canvas id="ttdk-canvas" aria-label="Area tanda tangan: gores dengan jari"></canvas><span class="ttd-line">Tanda tangan di atas garis</span></div>
+      <div class="row"><button type="button" id="ttdk-clear">Ulangi</button><button type="button" class="primary" id="ttdk-save" disabled>Simpan tanda tangan</button><span class="note" id="ttdk-msg" style="margin:0"></span></div>
+    </div>
+  </section>
 
   <section class="pilih" id="v-login" hidden>
     <form id="login-form" autocomplete="off">
@@ -111,9 +120,12 @@
         </div>
         <div id="kr-box">
           <p class="lbl">Tanda tangan koordinator <small id="kr-status"></small></p>
-          <img id="kr-img" class="kr-img" alt="Tanda tangan koordinator tersimpan" hidden>
-          <div class="ttd-pad"><canvas id="kr-canvas" aria-label="Area tanda tangan koordinator: gores dengan jari atau mouse"></canvas><span class="ttd-line">Tanda tangan koordinator</span></div>
-          <div class="row"><button type="button" id="kr-clear">Ulangi</button><button type="button" class="primary" id="kr-save" disabled>Simpan TTD koordinator</button><button type="button" class="danger" id="kr-hapus" hidden>Hapus TTD</button><span class="note" id="kr-msg" style="margin:0"></span></div>
+          <div class="row"><button type="button" id="kr-link">Buat link TTD untuk koordinator</button><button type="button" class="danger" id="kr-hapus" hidden>Hapus TTD</button><span class="note" id="kr-msg" style="margin:0"></span></div>
+          <div id="kr-share" hidden>
+            <div class="secret"><span>Link TTD</span><span class="url" id="kr-url"></span><button type="button" id="kr-copy">Salin</button></div>
+            <div class="row"><a class="btn" id="kr-wa" target="_blank" rel="noopener">Kirim via WhatsApp</a><a class="btn" id="kr-tg" target="_blank" rel="noopener">Kirim via Telegram</a></div>
+            <p class="note" style="margin:6px 0 0">Koordinator membuka link di HP-nya lalu tanda tangan. Link hanya untuk koordinator terpilih dan hanya bisa dipakai sekali; membuat link baru membatalkan link lama.</p>
+          </div>
         </div>
         <div class="row"><button type="button" class="danger" id="k-del">Hapus kegiatan ini</button><span class="note" id="k-del-msg" style="margin:0"></span></div>
       </div>
@@ -327,9 +339,9 @@
 
 <footer class="app-foot gut"><div class="wrap"><img src="assets/logo.png" alt="Logo PPI Madiun"><span>© 2026 Pusat Pembangunan Karakter PPI Madiun</span></div></footer>
 
-<script src="config.js?v=202612020726"></script>
-<script src="api.js?v=202612020726"></script>
-<script src="scoring.js?v=202612020726"></script>
-<script src="app.js?v=202612020726"></script>
+<script src="config.js?v=202612020744"></script>
+<script src="api.js?v=202612020744"></script>
+<script src="scoring.js?v=202612020744"></script>
+<script src="app.js?v=202612020744"></script>
 </body>
 </html>
