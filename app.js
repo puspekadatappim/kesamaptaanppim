@@ -1484,6 +1484,7 @@ const CSS_TENSI = `@page{size:210mm 297mm;margin:0}
   .par{left:25mm;width:170mm;white-space:normal;text-align:justify;line-height:7.3mm}
   .tr{font-family:'Times New Roman',Tinos,'Liberation Serif',serif;left:105mm;width:90mm;text-align:center}
   .coret{text-decoration:line-through}
+  .nmPes{white-space:normal;line-height:1.15}
   sup{font-size:7pt;line-height:0}`;
 function halamanTensi(p, m, kop, foot) {
   const v = (x, y, isi, kelas = '') => `<div class="${kelas}" style="${x === null ? '' : `left:${x}mm;`}top:${y}mm">${isi}</div>`;
@@ -1498,7 +1499,7 @@ function halamanTensi(p, m, kop, foot) {
     ${baris(77.6, 'Nama', esc(p.nama || ''))}${baris(84.9, 'NIT', esc(p.nit || ''))}${baris(92.2, 'Usia', '..........&nbsp; Tahun')}${baris(99.5, 'Jenis Kelamin', pl)}${baris(106.8, 'Tensi', '................')}
     ${v(25, 118.4, 'PERNYATAAN PESERTA', 'b')}
     <div class="par" style="top:124.2mm">Dengan ini saya menyatakan bahwa saya <b>SEHAT JASMANI DAN ROHANI</b> untuk melaksanakan ujian kesamaptaan pada hari ini dan tidak ada paksaan dari pihak manapun.</div>
-    ${v(null, 147.6, tempat, 'tr')}${v(null, 154.9, 'Tanda Tangan Peserta', 'tr')}${v(null, 179.25, '……………………….', 'tr')}
+    ${v(null, 147.6, tempat, 'tr')}${v(null, 154.9, 'Tanda Tangan Peserta', 'tr')}${v(null, 179.25, esc(p.nama || '……………………….'), 'tr nmPes')}
     ${v(25, 189.0, 'PERNYATAAN MEDIS', 'b')}
     <div class="par" style="top:194.8mm">Dengan ini saya menyatakan bahwa peserta <b>Diijinkan/Tidak Dijinkan<sup>*)</sup></b> untuk melaksanakan ujian kesemaptaan.</div>
     ${v(null, 210.9, tempat, 'tr')}${v(null, 218.2, 'Tanda Tangan', 'tr')}${v(null, 223.05, 'Tim Medis', 'tr')}${v(null, 242.55, '………………………', 'tr')}
