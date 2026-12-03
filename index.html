@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="app-version" content="202612030814">
+<meta name="app-version" content="202612030825">
 <title>Tes Kesamaptaan PPI Madiun</title>
 <link rel="icon" href="assets/logo.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=202612030814">
+<link rel="stylesheet" href="styles.css?v=202612030825">
 </head>
 <body>
 <header class="top gut">
@@ -99,6 +99,7 @@
     <h2>Dashboard kegiatan</h2>
     <div class="dash-stat" id="dash-stat"></div>
     <div class="row"><button type="button" id="dash-cetak">Cetak daftar kelompok & testor (crosscheck)</button><button type="button" data-formulir="A">Cetak formulir manual A (lari)</button><button type="button" data-formulir="B">Cetak formulir manual B</button></div>
+    <div class="row"><label style="margin:0">Formulir tensi per peserta<select id="tensi-gel"><option value="">Semua gelombang</option></select></label><button type="button" id="tensi-cetak">Cetak formulir tensi</button></div>
     <div class="grid2" style="margin-top:16px">
       <div class="panel">
         <h3>Akses kegiatan</h3>
@@ -341,9 +342,9 @@
 
 <footer class="app-foot gut"><div class="wrap"><img src="assets/logo.png" alt="Logo PPI Madiun"><span>© 2026 Pusat Pembangunan Karakter PPI Madiun</span></div></footer>
 
-<script src="config.js?v=202612030814"></script>
-<script src="api.js?v=202612030814"></script>
-<script src="scoring.js?v=202612030814"></script>
-<script src="app.js?v=202612030814"></script>
+<script src="config.js?v=202612030825"></script>
+<script src="api.js?v=202612030825"></script>
+<script src="scoring.js?v=202612030825"></script>
+<script src="app.js?v=202612030825"></script>
 </body>
 </html>

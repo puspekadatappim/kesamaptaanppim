@@ -127,6 +127,19 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
   const isiCetak = await cetak.content();
   console.log('cetak crosscheck:', (isiCetak.match(/DAFTAR KELOMPOK GELOMBANG \d/g) || []).join(', '), '|', (isiCetak.match(/<table/g) || []).length, 'tabel |', /PENUGASAN TESTOR/.test(isiCetak) ? 'ada halaman testor' : 'tanpa halaman testor', '|', (isiCetak.match(/Testor Lari: [^·<]*/) || [''])[0]);
   await cetak.close();
+  {
+    const [tw] = await Promise.all([pg.waitForEvent('popup'), pg.click('#tensi-cetak')]);
+    await tw.waitForLoadState();
+    const htmlT = (await tw.content()).replace(/<script>[^<]*print[^<]*<\/script>/, '');
+    const jumlahT = await tw.locator('.hal').count();
+    await tw.close();
+    const tv2 = await b.newPage({ viewport: { width: 794, height: 1123 } });
+    await tv2.setContent(htmlT, { waitUntil: 'load' });
+    await tv2.evaluate(() => document.fonts.ready);
+    console.log('formulir tensi:', jumlahT, 'halaman |', (await tv2.locator('.hal').first().innerText()).replace(/\s+/g, ' ').slice(0, 150));
+    await tv2.pdf({ path: process.argv[2] + '/e2e-tensi.pdf', preferCSSPageSize: true, printBackground: true });
+    await tv2.close();
+  }
   for (const jenis of ['A', 'B']) {
     const [fm] = await Promise.all([pg.waitForEvent('popup'), pg.click(`#v-dashboard button[data-formulir="${jenis}"]`)]);
     await fm.waitForLoadState();

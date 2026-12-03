@@ -1394,7 +1394,7 @@ function testorFormulir(pos, warna) {
 }
 function cetakDokumen(judul, isi, css) {
   const doc = `<!doctype html><html lang="id"><head><meta charset="utf-8"><title>${esc(judul)}</title>
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Carlito:wght@400;700&family=Caladea&display=block">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Carlito:wght@400;700&family=Caladea&family=Arimo:wght@400;700&family=Tinos&display=block">
     <style>${css}</style></head><body>${isi}<script>window.onload=function(){(document.fonts?document.fonts.ready:Promise.resolve()).then(function(){setTimeout(function(){window.print()},300)})}<\/script></body></html>`;
   const w = window.open('', '_blank');
   if (!w) { showBanner('Jendela cetak diblokir browser. Izinkan pop-up untuk situs ini lalu coba lagi.'); return; }
@@ -1468,6 +1468,63 @@ async function cetakFormulir(jenis) {
   cetakDokumen(`Formulir Kesamaptaan ${jenis} · ${m.periode || ''}`, halaman.join(''), CSS_FORMULIR);
 }
 
+/* ---------- formulir pernyataan peserta (tensi) per peserta ----------
+   Posisi (mm) dan huruf diambil dari MENTAHAN_FORMULIR_TENSI_KESAMAPTAAN_TARUNA_.docx:
+   isi Arial 12 pt (jarak baris 7,3 mm), tanggal dan tanda tangan Times New Roman 12 pt,
+   kop 198,8 x 42,5 mm di (6,8; 5,5), footer 196,5 x 25 mm di (10,3; 274,2). */
+const CSS_TENSI = `@page{size:210mm 297mm;margin:0}
+  html,body{margin:0;padding:0;background:#fff;color:#000}
+  body{font-family:Arial,Arimo,'Liberation Sans',Helvetica,sans-serif;font-size:12pt}
+  .hal{position:relative;width:210mm;height:297mm;overflow:hidden;break-after:page;page-break-after:always}.hal:last-child{break-after:auto;page-break-after:auto}
+  .hal>*{position:absolute;margin:0;line-height:1;white-space:nowrap}
+  .kop{width:198.8mm;height:42.5mm}.foot{width:196.5mm;height:25mm}
+  .kop,.foot{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .jd{left:25mm;width:170mm;text-align:center;font-weight:700;font-size:14pt}
+  .b{font-weight:700}
+  .par{left:25mm;width:170mm;white-space:normal;text-align:justify;line-height:7.3mm}
+  .tr{font-family:'Times New Roman',Tinos,'Liberation Serif',serif;left:105mm;width:90mm;text-align:center}
+  .coret{text-decoration:line-through}
+  sup{font-size:7pt;line-height:0}`;
+function halamanTensi(p, m, kop, foot) {
+  const v = (x, y, isi, kelas = '') => `<div class="${kelas}" style="${x === null ? '' : `left:${x}mm;`}top:${y}mm">${isi}</div>`;
+  const baris = (y, label, isi) => v(25, y, label) + v(57.6, y, ':') + v(59.9, y, isi);
+  const jk = String(p.jk || '').toUpperCase();
+  const pl = jk === 'L' ? '<span class="coret">P</span> / L' : jk === 'P' ? 'P / <span class="coret">L</span>' : 'P / L';
+  const tempat = `${esc(m.kota || 'Madiun')}, ${esc(tglPanjang(m.tanggal) || '……………………')}`;
+  return `<section class="hal">${kop}
+    <div class="jd" style="top:55.4mm"><u>FORMULIR PERNYATAAN PESERTA</u></div>
+    <div class="jd" style="top:61.9mm">UJIAN KESAMAPTAAN</div>
+    ${v(25, 70.3, 'Gelombang')}${v(57.6, 70.3, ':')}${v(59.9, 70.3, esc(p.gelombang || ''))}${v(75.1, 70.3, 'Warna')}${v(94.6, 70.3, 'Nomor Dada : ' + esc(String(p.warna || '').toUpperCase()))}${v(147.6, 70.3, 'No. Dada : ' + esc(p.noDada || ''))}
+    ${baris(77.6, 'Nama', esc(p.nama || ''))}${baris(84.9, 'NIT', esc(p.nit || ''))}${baris(92.2, 'Usia', '..........&nbsp; Tahun')}${baris(99.5, 'Jenis Kelamin', pl)}${baris(106.8, 'Tensi', '................')}
+    ${v(25, 118.4, 'PERNYATAAN PESERTA', 'b')}
+    <div class="par" style="top:124.2mm">Dengan ini saya menyatakan bahwa saya <b>SEHAT JASMANI DAN ROHANI</b> untuk melaksanakan ujian kesamaptaan pada hari ini dan tidak ada paksaan dari pihak manapun.</div>
+    ${v(null, 147.6, tempat, 'tr')}${v(null, 154.9, 'Tanda Tangan Peserta', 'tr')}${v(null, 179.25, '……………………….', 'tr')}
+    ${v(25, 189.0, 'PERNYATAAN MEDIS', 'b')}
+    <div class="par" style="top:194.8mm">Dengan ini saya menyatakan bahwa peserta <b>Diijinkan/Tidak Dijinkan<sup>*)</sup></b> untuk melaksanakan ujian kesemaptaan.</div>
+    ${v(null, 210.9, tempat, 'tr')}${v(null, 218.2, 'Tanda Tangan', 'tr')}${v(null, 223.05, 'Tim Medis', 'tr')}${v(null, 242.55, '………………………', 'tr')}
+    ${foot}</section>`;
+}
+function isiPilihanTensi() {
+  const sel = $('#tensi-gel');
+  if (!sel || document.activeElement === sel) return;
+  const cur = sel.value;
+  const gels = uniq(semua().map((p) => String(p.gelombang || ''))).sort(natural);
+  sel.innerHTML = '<option value="">Semua gelombang</option>' + gels.map((g) => `<option value="${esc(g)}">Gelombang ${esc(g)}</option>`).join('');
+  sel.value = gels.includes(cur) ? cur : '';
+}
+function cetakTensi() {
+  if (noKegiatan()) return;
+  const m = meta();
+  const gel = $('#tensi-gel').value;
+  const urutWarna = (w) => { const i = G.WARNA_DADA.indexOf(w); return i < 0 ? 99 : i; };
+  const ps = semua().filter((p) => !gel || String(p.gelombang) === gel)
+    .sort((a, b) => natural(a.gelombang, b.gelombang) || urutWarna(a.warna) - urutWarna(b.warna) || natural(a.noDada, b.noDada) || natural(a.nama, b.nama));
+  if (!ps.length) { showBanner('Belum ada peserta untuk dicetak.'); return; }
+  const kop = `<img class="kop" style="left:6.8mm;top:5.5mm" src="${assetUrl('assets/formulir-kop.jpg')}" alt="Kop">`;
+  const foot = `<img class="foot" style="left:10.3mm;top:274.2mm" src="${assetUrl('assets/formulir-footer.png')}" alt="PPI Madiun bebas dari gratifikasi">`;
+  cetakDokumen(`Formulir Pernyataan Peserta · ${m.periode || ''}${gel ? ' · Gelombang ' + gel : ''}`, ps.map((p) => halamanTensi(p, m, kop, foot)).join(''), CSS_TENSI);
+}
+
 async function cetakPlotting() {
   if (noKegiatan()) return;
   await loadTugas(true);
@@ -1511,6 +1568,7 @@ async function cetakPlotting() {
 
 /* ---------- dashboard admin ---------- */
 function renderDashboard() {
+  isiPilihanTensi();
   if (noKegiatan()) { $('#dash-stat').innerHTML = emptyState(); return; }
   const m = meta();
   const ps = semua();
@@ -1848,6 +1906,7 @@ function bindUi() {
   $('#klp-cetak').addEventListener('click', cetakPlotting);
   $('#dash-cetak').addEventListener('click', cetakPlotting);
   $$('button[data-formulir]').forEach((b) => b.addEventListener('click', () => cetakFormulir(b.dataset.formulir)));
+  $('#tensi-cetak').addEventListener('click', cetakTensi);
   $('#cards-ttd').addEventListener('click', (e) => { const b = e.target.closest('button[data-ttdp]'); if (b) bukaTtdPeserta(b.closest('[data-id]').dataset.id); });
   $('#tp-clear').addEventListener('click', () => S.padPeserta.reset());
   $('#tp-save').addEventListener('click', simpanTtdPeserta);
