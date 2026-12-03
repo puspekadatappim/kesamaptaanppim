@@ -131,8 +131,8 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
     const [fm] = await Promise.all([pg.waitForEvent('popup'), pg.click(`#v-dashboard button[data-formulir="${jenis}"]`)]);
     await fm.waitForLoadState();
     await fm.evaluate(() => { window.print = () => {}; });
-    const info = await fm.evaluate(() => [...document.querySelectorAll('.hal')].map((h) => h.querySelector('.kepala').innerText.replace(/\s+/g, ' ') + ' (' + [...h.querySelectorAll('.f tbody tr')].filter((r) => r.cells[1].textContent.trim()).length + ' nama)'));
-    console.log(`formulir ${jenis}:`, info.length, 'halaman |', info.slice(0, 2).join(' · '), '| testor:', (await fm.locator('.hal').first().locator('.garis').allTextContents()).join(' | '));
+    const info = await fm.evaluate(() => [...document.querySelectorAll('.hal')].map((h) => [...h.querySelectorAll('.kp')].map((k) => k.innerText).join(' ') + ' (' + [...h.querySelectorAll('.f tbody tr')].filter((r) => r.cells[1].textContent.trim()).length + ' nama)'));
+    console.log(`formulir ${jenis}:`, info.length, 'halaman |', info.slice(0, 2).join(' · '), '| testor:', (await fm.locator('.hal').first().locator('.nmTtd, .t3 td').allTextContents()).join(' | '));
     const htmlForm = (await fm.content()).replace(/<script>[^<]*print[^<]*<\/script>/, '');
     await fm.close();
     const fv = await b.newPage({ viewport: { width: 794, height: 1123 } });
@@ -140,6 +140,8 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
     await fv.emulateMedia({ media: 'print' });
     console.log(`formulir ${jenis} gambar kop/footer termuat:`, await fv.evaluate(() => [...document.images].filter((i) => i.naturalWidth > 0).length + '/' + document.images.length));
     await fv.locator('.hal').first().screenshot({ path: process.argv[2] + `/e2e-formulir-${jenis}.png` });
+    await fv.evaluate(() => document.fonts.ready);
+    await fv.pdf({ path: process.argv[2] + `/e2e-formulir-${jenis}.pdf`, preferCSSPageSize: true, printBackground: true });
     await fv.close();
   }
   await pg.waitForTimeout(300);
