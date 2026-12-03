@@ -127,6 +127,21 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
   const isiCetak = await cetak.content();
   console.log('cetak crosscheck:', (isiCetak.match(/DAFTAR KELOMPOK GELOMBANG \d/g) || []).join(', '), '|', (isiCetak.match(/<table/g) || []).length, 'tabel |', /PENUGASAN TESTOR/.test(isiCetak) ? 'ada halaman testor' : 'tanpa halaman testor', '|', (isiCetak.match(/Testor Lari: [^·<]*/) || [''])[0]);
   await cetak.close();
+  for (const jenis of ['A', 'B']) {
+    const [fm] = await Promise.all([pg.waitForEvent('popup'), pg.click(`#v-dashboard button[data-formulir="${jenis}"]`)]);
+    await fm.waitForLoadState();
+    await fm.evaluate(() => { window.print = () => {}; });
+    const info = await fm.evaluate(() => [...document.querySelectorAll('.hal')].map((h) => h.querySelector('.kepala').innerText.replace(/\s+/g, ' ') + ' (' + [...h.querySelectorAll('.f tbody tr')].filter((r) => r.cells[1].textContent.trim()).length + ' nama)'));
+    console.log(`formulir ${jenis}:`, info.length, 'halaman |', info.slice(0, 2).join(' · '), '| testor:', (await fm.locator('.hal').first().locator('.garis').allTextContents()).join(' | '));
+    const htmlForm = (await fm.content()).replace(/<script>[^<]*print[^<]*<\/script>/, '');
+    await fm.close();
+    const fv = await b.newPage({ viewport: { width: 794, height: 1123 } });
+    await fv.setContent(htmlForm, { waitUntil: 'load' });
+    await fv.emulateMedia({ media: 'print' });
+    console.log(`formulir ${jenis} gambar kop/footer termuat:`, await fv.evaluate(() => [...document.images].filter((i) => i.naturalWidth > 0).length + '/' + document.images.length));
+    await fv.locator('.hal').first().screenshot({ path: process.argv[2] + `/e2e-formulir-${jenis}.png` });
+    await fv.close();
+  }
   await pg.waitForTimeout(300);
   console.log('penugasan:', await pg.$$eval('.ts-pos', (ps) => ps.map((p) => p.querySelector('h4').firstChild.textContent.trim() + ': ' + [...p.querySelectorAll('.ts-row')].map((r) => r.querySelector('.name').textContent + (r.querySelector('select').value ? ' (' + r.querySelector('select').value + ')' : '')).join(', ')).join(' | ')));
   await pg.screenshot({ path: process.argv[2] + '/e2e-admin-testor.png', fullPage: true });

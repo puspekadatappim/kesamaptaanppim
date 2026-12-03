@@ -1373,6 +1373,72 @@ async function onAcakKelompok() {
 function testorKelompok(pos, warna) {
   return S.tugas.filter((t) => t.pos === pos && (t.warna || '').split(',').map((x) => x.trim()).includes(warna)).map((t) => t.nama);
 }
+/* ---------- formulir manual (backup kertas) per gelombang per warna, sesuai formulir resmi A dan B ---------- */
+const ROMAWI = (n) => [[10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']].reduce((acc, [v, r]) => { while (n >= v) { acc.s += r; n -= v; } return acc; }, { s: '' }).s;
+const MIN_BARIS_FORMULIR = 10;
+/** Testor kelompok untuk pos; bila pos tidak dibagi per warna dan hanya satu orang, orang itu yang dipakai. */
+function testorFormulir(pos, warna) {
+  const per = testorKelompok(pos, warna);
+  if (per.length) return per;
+  const umum = S.tugas.filter((t) => t.pos === pos && !t.warna);
+  return umum.length === 1 ? [umum[0].nama] : [];
+}
+function cetakDokumen(judul, isi, cssTambahan) {
+  const doc = `<!doctype html><html lang="id"><head><meta charset="utf-8"><title>${esc(judul)}</title><style>
+    @page{size:A4;margin:10mm 12mm}body{font:12px/1.3 Arial,sans-serif;color:#000;margin:0}
+    .hal{height:275mm;display:flex;flex-direction:column;break-after:page;page-break-after:always;overflow:hidden}.hal:last-child{break-after:auto}
+    .kop,.foot{width:100%;-webkit-print-color-adjust:exact;print-color-adjust:exact}.foot{margin-top:auto}
+    ${cssTambahan || ''}</style></head><body>${isi}<script>window.onload=function(){setTimeout(function(){window.print()},400)}<\/script></body></html>`;
+  const w = window.open('', '_blank');
+  if (!w) { showBanner('Jendela cetak diblokir browser. Izinkan pop-up untuk situs ini lalu coba lagi.'); return; }
+  w.document.open(); w.document.write(doc); w.document.close();
+}
+function tabelFormulirA(baris, tinggi) {
+  return `<table class="f"><colgroup><col style="width:7%"><col><col style="width:8%">${'<col style="width:3%">'.repeat(6)}<col style="width:10%"><col style="width:14%"><col style="width:8%"></colgroup><thead><tr><th>NO<br>DADA</th><th>NAMA TARUNA</th><th>JENIS<br>KELAMIN</th><th colspan="6">PUTARAN<br>(1 X PUTARAN<br>600 METER)</th><th>KELEBIHAN<br>JARAK</th><th>KETERANGAN</th><th>TTD</th></tr></thead><tbody>` +
+    baris.map((p) => `<tr style="height:${tinggi}"><td>${p ? esc(p.noDada) : ''}</td><td class="nm">${p ? esc(p.nama) : ''}</td><td>${p ? esc(p.jk || '') : ''}</td>${'<td class="pt"></td>'.repeat(6)}<td></td><td></td><td></td></tr>`).join('') + '</tbody></table>';
+}
+function tabelFormulirB(baris, tinggi) {
+  return `<table class="f"><colgroup><col style="width:7.5%"><col><col style="width:9.5%"><col style="width:9.5%"><col style="width:9.5%"><col style="width:17%"><col style="width:10.5%"></colgroup><thead><tr><th rowspan="2">NO<br>DADA</th><th rowspan="2">NAMA TARUNA</th><th colspan="3">MATERI KESAMAPTAAN “B”</th><th rowspan="2">KETERANGAN</th><th rowspan="2">TTD</th></tr><tr><th>PUSH UP</th><th>SIT UP</th><th>SHUTTLE<br>RUN</th></tr></thead><tbody>` +
+    baris.map((p) => `<tr style="height:${tinggi}"><td>${p ? esc(p.noDada) : ''}</td><td class="nm">${p ? esc(p.nama) : ''}</td><td></td><td></td><td></td><td></td><td></td></tr>`).join('') + '</tbody></table>';
+}
+const CSS_FORMULIR = `h2{font-size:14px;text-align:center;margin:6px 0 8px}h2 u{text-decoration:underline}
+  .kepala{display:flex;justify-content:space-between;padding:0 4mm 4px;font-size:12.5px}
+  .f{width:100%;border-collapse:collapse;table-layout:fixed}.f th,.f td{border:1px solid #000;text-align:center;vertical-align:middle;padding:2px 3px}
+  .f th{font-size:10.5px}.f td.nm{text-align:left;font-size:11.5px}
+  .bawah{display:flex;gap:6mm;margin-top:5mm;align-items:flex-start}.catatan{flex:1;border:1px solid #000;padding:4px 8px;font-size:10.5px}.catatan ol{margin:3px 0 0;padding-left:16px}
+  .ttd2{flex:1;text-align:center}.ttd2 .tgl{margin-bottom:4mm}.ttd2 .kol{display:flex;justify-content:space-around;gap:4mm}.ttd2 .kol>div{flex:1}
+  .garis{margin-top:16mm;font-weight:600}.tglB{text-align:right;margin:4mm 14mm 1mm 0}
+  .t3{width:90%;margin:0 auto;border-collapse:collapse;table-layout:fixed}.t3 th,.t3 td{border:1px solid #000;text-align:center;padding:3px}.t3 td{height:24mm;vertical-align:bottom}.t3 .garis{margin:0 0 2mm}`;
+async function cetakFormulir(jenis) {
+  if (noKegiatan()) return;
+  await loadTugas(true);
+  const m = meta();
+  const ps = semua().filter((p) => p.gelombang && p.warna);
+  if (!ps.length) { showBanner('Belum ada peserta yang punya gelombang dan warna. Bagi nomor dada terlebih dahulu.'); return; }
+  const gels = uniq(ps.map((p) => String(p.gelombang))).sort(natural);
+  const kop = `<img class="kop" src="${assetUrl('assets/kop.png')}" alt="Kop">`;
+  const foot = `<img class="foot" src="${assetUrl('assets/footer.png')}" alt="PPI Madiun bebas dari gratifikasi">`;
+  const tempat = `${esc(m.kota || 'Madiun')}, ${esc(tglPanjang(m.tanggal) || '……………………')}`;
+  const ttdNama = (list) => `<div class="garis">${list.length ? esc(list.join(' / ')) : '……………………………………'}</div>`;
+  const judul = jenis === 'A' ? '<u>FORMULIR UJIAN KESAMAPTAAN “A”</u><br>(LARI 12 MENIT)' : '<u>FORMULIR UJIAN KESAMAPTAAN “B”</u>';
+  const halaman = [];
+  gels.forEach((g) => G.WARNA_DADA.forEach((w) => {
+    const list = ps.filter((p) => String(p.gelombang) === g && p.warna === w).sort((a, b) => natural(a.noDada, b.noDada));
+    if (!list.length) return;
+    const baris = [...list, ...Array(Math.max(0, MIN_BARIS_FORMULIR - list.length)).fill(null)];
+    const tinggi = baris.length > 11 ? '10mm' : baris.length > 10 ? '11mm' : '12.5mm';
+    const kepala = `<div class="kepala"><b>GELOMBANG: ${esc(ROMAWI(Number(g)) || g)}</b><b>WARNA NO. DADA: ${esc(w.toUpperCase())}</b></div>`;
+    const bawah = jenis === 'A'
+      ? `<div class="bawah"><div class="catatan"><b>Catatan :</b><ol><li>Jika Taruna sudah mendapat 1 (satu) putaran pada kolom putaran diberikan tanda silang (X)</li><li>Setelah waktu habis kolom putaran yang kosong diberikan tanda setrip (-) untuk menunjukkan bahwa sudah selesai.</li></ol></div>
+        <div class="ttd2"><div class="tgl">${tempat}</div><div class="kol"><div>TESTOR<br>&nbsp;${ttdNama(testorFormulir('A', w))}</div><div>PENCATAT<br>KELEBIHAN JARAK<div class="garis">……………………………………</div></div></div></div></div>`
+      : `<div class="tglB">${tempat}</div><table class="t3"><tr><th>TESTOR PUSH UP</th><th>TESTOR SIT UP</th><th>TESTOR SHUTTLE RUN</th></tr>
+        <tr><td>${ttdNama(testorFormulir('B1', w))}</td><td>${ttdNama(testorFormulir('B2', w))}</td><td>${ttdNama(testorFormulir('B3', w))}</td></tr></table>`;
+    const tabel = jenis === 'A' ? tabelFormulirA(baris, tinggi) : tabelFormulirB(baris, tinggi);
+    halaman.push(`<section class="hal">${kop}<h2>${judul}</h2>${kepala}${tabel}${bawah}${foot}</section>`);
+  }));
+  cetakDokumen(`Formulir Kesamaptaan ${jenis} · ${m.periode || ''}`, halaman.join(''), CSS_FORMULIR);
+}
+
 async function cetakPlotting() {
   if (noKegiatan()) return;
   await loadTugas(true);
@@ -1752,6 +1818,7 @@ function bindUi() {
   $('#lg-grid').addEventListener('click', onNamaKotak);
   $('#klp-cetak').addEventListener('click', cetakPlotting);
   $('#dash-cetak').addEventListener('click', cetakPlotting);
+  $$('button[data-formulir]').forEach((b) => b.addEventListener('click', () => cetakFormulir(b.dataset.formulir)));
   $('#cards-ttd').addEventListener('click', (e) => { const b = e.target.closest('button[data-ttdp]'); if (b) bukaTtdPeserta(b.closest('[data-id]').dataset.id); });
   $('#tp-clear').addEventListener('click', () => S.padPeserta.reset());
   $('#tp-save').addEventListener('click', simpanTtdPeserta);
