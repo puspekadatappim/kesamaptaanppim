@@ -1526,45 +1526,42 @@ function cetakTensi() {
   cetakDokumen(`Formulir Pernyataan Peserta · ${m.periode || ''}${gel ? ' · Gelombang ' + gel : ''}`, ps.map((p) => halamanTensi(p, m, kop, foot)).join(''), CSS_TENSI);
 }
 
-async function cetakPlotting() {
+/** Ringkas nomor dada: [1,2,3,5,71] -> "1–3, 5, 71"; nomor bukan angka ditulis apa adanya. */
+function ringkasNomor(list) {
+  const angka = [...new Set(list.map((x) => Number(x)).filter((x) => Number.isInteger(x)))].sort((x, y) => x - y);
+  const lain = uniq(list.filter((x) => !Number.isInteger(Number(x))).map(String)).sort(natural);
+  const rentang = [];
+  angka.forEach((n) => {
+    const akhir = rentang[rentang.length - 1];
+    if (akhir && n === akhir[1] + 1) akhir[1] = n; else rentang.push([n, n]);
+  });
+  return [...rentang.map(([x, y]) => (x === y ? String(x) : `${x}–${y}`)), ...lain].join(', ');
+}
+/* Urutan kolom mengikuti lembar crosscheck panitia. */
+const URUT_WARNA_CROSSCHECK = ['Merah', 'Kuning', 'Abu-abu', 'Hijau Muda', 'Hijau Tua'];
+const CSS_CROSSCHECK = `@page{size:A4;margin:12mm 14mm}
+  body{font:12pt/1.3 Arial,Arimo,sans-serif;color:#000;margin:0}
+  .kop{width:100%}
+  h2{font-size:14pt;text-align:center;margin:10px 0 2px}p{text-align:center;margin:0 0 12px}
+  .t{width:100%;border-collapse:collapse;table-layout:fixed}
+  .t th,.t td{border:1px solid #000;padding:6px 4px;text-align:center;vertical-align:middle}
+  .t th{font-weight:700}.t td{height:15mm}.t td.g{font-weight:700}
+  .catatan{text-align:left;margin-top:8px;font-size:10pt}`;
+function cetakPlotting() {
   if (noKegiatan()) return;
-  await loadTugas(true);
   const m = meta();
   const ps = semua();
-  const gels = uniq(ps.map((p) => String(p.gelombang || '')));
-  const kop = `<img src="${assetUrl('assets/kop.png')}" alt="Kop" style="width:100%">`;
-  const tabel = (list) => `<table class="t"><thead><tr><th style="width:5%">No</th><th style="width:9%">No. dada</th><th>Nama</th><th style="width:14%">NIT</th><th style="width:12%">Prodi</th><th style="width:5%">JK</th><th style="width:8%">Cek</th></tr></thead><tbody>` +
-    list.map((p, i) => `<tr><td>${i + 1}</td><td><b>${esc(p.noDada || '')}</b></td><td style="text-align:left">${esc(p.nama)}</td><td>${esc(p.nit || '')}</td><td>${esc(p.prodi || '')}</td><td>${esc(p.jk || '')}</td><td></td></tr>`).join('') + '</tbody></table>';
-  const ringkasTestor = Object.entries(POS).map(([kode, info]) => {
-    const list = S.tugas.filter((t) => t.pos === kode);
-    return `<tr><td style="text-align:left"><b>${esc(info.label)}</b></td><td style="text-align:left">${list.map((t) => esc(t.nama) + (t.warna ? ` <small>(${esc(t.warna)})</small>` : '')).join('<br>') || '–'}</td><td></td></tr>`;
-  }).join('');
-  const halamanTestor = `<section class="hal">${kop}<h2>DAFTAR PENUGASAN TESTOR</h2><p>${esc(m.periode || '')} · ${esc(tglPanjang(m.tanggal))}</p>
-    <table class="t"><thead><tr><th style="width:22%">Pos</th><th>Testor (kelompok)</th><th style="width:12%">Cek</th></tr></thead><tbody>${ringkasTestor}</tbody></table></section>`;
-  const halamanGel = gels.map((g) => {
-    const blok = G.WARNA_DADA.map((w) => {
-      const list = ps.filter((p) => String(p.gelombang) === g && p.warna === w).sort((a, b) => natural(a.noDada, b.noDada));
-      if (!list.length) return '';
-      const testor = [['A', 'Lari'], ['B1', 'Push up'], ['B2', 'Sit up']].map(([pos, label]) => `${label}: ${esc(testorKelompok(pos, w).join(', ') || '–')}`).join(' · ');
-      return `<h3><span class="w" style="${bibStyle(w)}">${esc(w)}</span> ${list.length} orang <small>· Testor ${testor}</small></h3>${tabel(list)}`;
-    }).join('');
-    return `<section class="hal">${kop}<h2>DAFTAR KELOMPOK GELOMBANG ${esc(g)}</h2><p>${esc(m.periode || '')} · ${esc(tglPanjang(m.tanggal))}</p>${blok}</section>`;
-  }).join('');
-  const tanpa = ps.filter((p) => !p.gelombang || !p.warna);
-  const halamanTanpa = tanpa.length ? `<section class="hal">${kop}<h2>PESERTA BELUM BERKELOMPOK (${tanpa.length})</h2>${tabel(tanpa)}</section>` : '';
-  const doc = `<!doctype html><html lang="id"><head><meta charset="utf-8"><title>Daftar kelompok · ${esc(m.periode || '')}</title><style>
-    @page{size:A4;margin:12mm 14mm}body{font:12px/1.35 Arial,sans-serif;color:#111;margin:0}
-    .hal{break-after:page;page-break-after:always}.hal:last-child{break-after:auto}
-    h2{font-size:15px;text-align:center;margin:8px 0 2px}p{text-align:center;margin:0 0 8px}
-    h3{font-size:13px;margin:12px 0 4px;break-after:avoid}h3 small{font-weight:400}
-    .w{display:inline-block;padding:1px 8px;border-radius:4px;background:var(--c);color:var(--cf);border:1px solid #0003;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-    .t{width:100%;border-collapse:collapse}.t th,.t td{border:1px solid #111;padding:3px 5px;text-align:center}.t tr{break-inside:avoid}
-  </style></head><body>${halamanTestor}${halamanGel}${halamanTanpa}<script>window.onload=function(){setTimeout(function(){window.print()},300)}<\/script></body></html>`;
-  const w = window.open('', '_blank');
-  if (!w) { showBanner('Jendela cetak diblokir browser. Izinkan pop-up untuk situs ini lalu coba lagi.'); return; }
-  w.document.open();
-  w.document.write(doc);
-  w.document.close();
+  const gels = uniq(ps.filter((p) => p.gelombang).map((p) => String(p.gelombang))).sort(natural);
+  if (!gels.length) { showBanner('Belum ada peserta yang punya gelombang. Bagi nomor dada terlebih dahulu.'); return; }
+  const warna = [...URUT_WARNA_CROSSCHECK, ...uniq(ps.map((p) => p.warna).filter((w) => w && !URUT_WARNA_CROSSCHECK.includes(w)))];
+  const isiSel = (g, w) => ringkasNomor(ps.filter((p) => String(p.gelombang) === g && p.warna === w).map((p) => p.noDada).filter((n) => n !== '' && n != null));
+  const baris = gels.map((g) => `<tr><td class="g">${esc(ROMAWI(Number(g)) || g)}</td>${warna.map((w) => `<td>${esc(isiSel(g, w))}</td>`).join('')}</tr>`).join('');
+  const tanpa = ps.filter((p) => !p.gelombang || !p.warna).length;
+  const isi = `<img class="kop" src="${assetUrl('assets/kop.png')}" alt="Kop">
+    <h2>CROSSCHECK NOMOR DADA PER GELOMBANG DAN WARNA</h2><p>${esc(m.periode || '')}${m.tanggal ? ' · ' + esc(tglPanjang(m.tanggal)) : ''}</p>
+    <table class="t"><thead><tr><th style="width:14%">Gelombang</th>${warna.map((w) => `<th>${esc(w)}</th>`).join('')}</tr></thead><tbody>${baris}</tbody></table>
+    ${tanpa ? `<div class="catatan">Catatan: ${tanpa} peserta belum punya gelombang/warna.</div>` : ''}`;
+  cetakDokumen(`Crosscheck nomor dada · ${m.periode || ''}`, isi, CSS_CROSSCHECK);
 }
 
 /* ---------- dashboard admin ---------- */

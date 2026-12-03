@@ -56,7 +56,7 @@ Data pribadi taruna **tidak** disimpan di repo ini; semuanya ada di Google Sheet
    membagi warna kelompok secara acak dan rata untuk Garjas A, Push Up, dan Sit Up.
    Testor langsung terbuka di kelompok dan gelombang yang belum selesai, tetapi tetap bisa pindah kelompok bila ada testor berhalangan.
    Panel **Susun kelompok** (tab Peserta) menambah anggota kelompok dengan nomor dada bebas, misalnya Merah 1–10 dan 71.
-   Tombol **Cetak daftar kelompok (crosscheck)** (tab Peserta dan Dashboard) mencetak penugasan testor per pos dan daftar peserta per gelombang/warna dengan kolom centang.
+   Tombol **Cetak crosscheck nomor dada** (tab Peserta dan Dashboard) mencetak satu lembar tabel gelombang × warna berisi rentang nomor dada tiap kelompok, tanpa nama peserta.
 3. Admin membagikan **PIN kegiatan** ke petugas. Testor memilih nama, memasukkan NIP, membubuhkan **tanda tangan**
    (sekali per kegiatan), lalu PIN kegiatan; ia hanya bisa mengisi posnya dan server menolak input di luar pos.
    Petugas pos **TTD Peserta** (setelah shuttle run) menunjukkan hasil kepada peserta lalu meminta tanda tangannya;

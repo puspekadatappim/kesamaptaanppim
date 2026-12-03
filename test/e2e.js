@@ -125,7 +125,10 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
   const [cetak] = await Promise.all([pg.waitForEvent('popup'), pg.click('#dash-cetak')]);
   await cetak.waitForLoadState();
   const isiCetak = await cetak.content();
-  console.log('cetak crosscheck:', (isiCetak.match(/DAFTAR KELOMPOK GELOMBANG \d/g) || []).join(', '), '|', (isiCetak.match(/<table/g) || []).length, 'tabel |', /PENUGASAN TESTOR/.test(isiCetak) ? 'ada halaman testor' : 'tanpa halaman testor', '|', (isiCetak.match(/Testor Lari: [^·<]*/) || [''])[0]);
+  const sel = await cetak.$$eval('.t tbody tr', (rs) => rs.map((r) => [...r.cells].map((c) => c.textContent).join(' | ')));
+  console.log('cetak crosscheck:', (isiCetak.match(/<table/g) || []).length, 'tabel |', sel.length, 'gelombang |', sel.join(' || '));
+  if (/class="nm"|NIT/.test(isiCetak)) throw new Error('crosscheck tidak boleh memuat nama/NIT peserta');
+  await cetak.screenshot({ path: process.argv[2] + '/e2e-crosscheck.png', fullPage: true });
   await cetak.close();
   {
     const [tw] = await Promise.all([pg.waitForEvent('popup'), pg.click('#tensi-cetak')]);
