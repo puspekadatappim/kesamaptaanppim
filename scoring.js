@@ -241,13 +241,38 @@
       const target = WARNA_DADA.map((_, c) => Math.max(0, Math.min(NOMOR_PER_WARNA, slot.length - c * NOMOR_PER_WARNA)));
       const nomorGel = new Set();
       const ambil = (w, n, list) => { dipakai[w].add(n); nomorGel.add(n); list.push(n); };
-      const pilihan = WARNA_DADA.map((w, c) => {
-        const list = [];
-        const b = rencana(g, c);
-        if (b !== null && target[c]) tersedia[w].filter((n) => blokDari(n) === b && !dipakai[w].has(n) && !nomorGel.has(n)).slice(0, target[c]).forEach((n) => ambil(w, n, list));
-        return list;
-      });
       const nantiDipakai = (c, n) => { for (let h = g + 1; h < gelPerlu; h += 1) if (rencana(h, c) === blokDari(n)) return true; return false; };
+      // Blok "lengkap" untuk t orang: nomor b*10+1 .. b*10+t semuanya tersedia dan belum dipakai di gelombang ini.
+      const blokGel = new Set();
+      const isiBlok = (c, b, t) => {
+        const w = WARNA_DADA[c];
+        const ns = Array.from({ length: t }, (_, i) => b * NOMOR_PER_WARNA + i + 1);
+        return ns.every((n) => tersedia[w].includes(n) && !dipakai[w].has(n) && !nomorGel.has(n)) ? ns : null;
+      };
+      const pilihan = WARNA_DADA.map(() => []);
+      const pakaiBlok = (c, b, ns) => { blokGel.add(b); ns.forEach((n) => ambil(WARNA_DADA[c], n, pilihan[c])); };
+      // 1) pola dasar bila bloknya lengkap
+      WARNA_DADA.forEach((_, c) => {
+        const b = rencana(g, c);
+        if (!target[c] || b === null || blokGel.has(b)) return;
+        const ns = isiBlok(c, b, target[c]);
+        if (ns) pakaiBlok(c, b, ns);
+      });
+      // 2) blok lengkap lain dari warna yang sama (misal Merah 71-80 bila Merah 7 rusak);
+      //    blok yang tidak direncanakan untuk gelombang berikutnya didahulukan.
+      WARNA_DADA.forEach((w, c) => {
+        if (!target[c] || pilihan[c].length) return;
+        const calon = [...new Set(tersedia[w].map(blokDari))].filter((b) => !blokGel.has(b))
+          .map((b) => ({ b, ns: isiBlok(c, b, target[c]) })).filter((x) => x.ns)
+          .sort((x, y) => Number(nantiDipakai(c, x.ns[0])) - Number(nantiDipakai(c, y.ns[0])) || x.b - y.b);
+        if (calon.length) pakaiBlok(c, calon[0].b, calon[0].ns);
+      });
+      // 3) tidak ada blok lengkap: pakai blok rencana yang tersisa, lalu cadangan (di bawah).
+      WARNA_DADA.forEach((w, c) => {
+        const b = rencana(g, c);
+        if (!target[c] || pilihan[c].length || b === null) return;
+        tersedia[w].filter((n) => blokDari(n) === b && !dipakai[w].has(n) && !nomorGel.has(n)).slice(0, target[c]).forEach((n) => ambil(w, n, pilihan[c]));
+      });
       const cadangan = (c) => tersedia[WARNA_DADA[c]].filter((n) => !dipakai[WARNA_DADA[c]].has(n) && !nomorGel.has(n))
         .sort((x, y) => Number(nantiDipakai(c, x)) - Number(nantiDipakai(c, y)) || x - y);
       // Kekurangan diisi warna yang sama dulu, lalu warna lain yang masih punya cadangan.

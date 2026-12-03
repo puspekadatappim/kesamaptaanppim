@@ -268,3 +268,30 @@ test('kode prodi dikenali dari nama lengkap program studi', () => {
   const urut = ['D3 Manajemen Transportasi Perkeretaapian', 'D3 Teknologi Mekanika Perkeretaapian', 'D3 Teknologi Bangunan dan Jalur Perkeretaapian', 'D3 Teknologi Elektrik Perkeretaapian'].sort(G.bandingProdi);
   assert.deepEqual(urut.map(G.kodeProdi), ['TBJP', 'TEP', 'TMP', 'MTP']);
 });
+
+test('blok 10 nomor lengkap didahulukan: Merah 7 rusak, kelompok memakai Merah 71-80', () => {
+  const stok = stokPenuh(50);
+  stok.Merah = [...stok.Merah.filter((n) => n !== 7), 71, 72, 73, 74, 75, 76, 77, 78, 79, 80];
+  const a = G.aturDadaStok(idsN(250), stok);
+  cekStok(a, stok);
+  const kelompok = new Map();
+  a.forEach((x) => kelompok.set(x.gelombang + ' ' + x.warna, [...(kelompok.get(x.gelombang + ' ' + x.warna) || []), Number(x.noDada)]));
+  const merah = [...kelompok].filter(([k]) => k.endsWith('Merah')).map(([, ns]) => ns);
+  assert.ok(merah.some((ns) => ns.join() === '71,72,73,74,75,76,77,78,79,80'), 'satu kelompok Merah memakai 71-80');
+  [...kelompok.values()].forEach((ns) => {
+    assert.equal(ns.length, 10);
+    assert.equal(ns[9] - ns[0], 9, `kelompok berurutan lengkap: ${ns.join(',')}`);
+  });
+  assert.ok(!a.some((x) => x.warna === 'Merah' && Number(x.noDada) <= 10), 'blok Merah 1-10 yang tidak lengkap tidak dipakai');
+});
+
+test('beberapa rompi rusak di warna berbeda, semua kelompok tetap berurutan bila ada blok lengkap', () => {
+  const stok = stokPenuh(80);
+  stok.Kuning = stok.Kuning.filter((n) => n !== 15);
+  stok['Hijau Tua'] = stok['Hijau Tua'].filter((n) => n !== 33 && n !== 2);
+  const a = G.aturDadaStok(idsN(200), stok);
+  cekStok(a, stok);
+  const kelompok = new Map();
+  a.forEach((x) => kelompok.set(x.gelombang + ' ' + x.warna, [...(kelompok.get(x.gelombang + ' ' + x.warna) || []), Number(x.noDada)]));
+  [...kelompok.values()].forEach((ns) => assert.equal(ns[ns.length - 1] - ns[0], ns.length - 1, `berurutan: ${ns.join(',')}`));
+});

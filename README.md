@@ -49,7 +49,8 @@ Data pribadi taruna **tidak** disimpan di repo ini; semuanya ada di Google Sheet
 1. Admin (tab **Dashboard**: ringkasan, PIN testor, link layar TV, info kegiatan/koordinator) membuat kegiatan, memilih peserta (per tingkat/prodi), membagi nomor dada.
    **Inventaris rompi** (sheet `Rompi`: Warna, Nomor, Status Tersedia/Rusak/Hilang, Catatan) bisa diisi standar dari aplikasi,
    lalu rompi rusak/hilang ditandai dan nomor cadangan ditambahkan. *Bagi nomor dada* hanya memakai rompi Tersedia:
-   pola blok 10 nomor per warna tetap dipakai, kekurangan diisi rompi cadangan (kelompok bisa 11–12 orang),
+   setiap kelompok diusahakan memakai blok 10 nomor yang lengkap (misal Merah 7 rusak → kelompok itu memakai Merah 71–80),
+   hanya bila tidak ada blok lengkap kekurangan diisi rompi cadangan (kelompok bisa 11–12 orang),
    dan nomor tidak berulang dalam satu gelombang.
 2. Di tab **Testor**, admin menugaskan pegawai ke tiap pos (satu orang boleh di beberapa pos), lalu **Bagi kelompok testor otomatis**
    membagi warna kelompok secara acak dan rata untuk Garjas A, Push Up, dan Sit Up.

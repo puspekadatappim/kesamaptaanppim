@@ -82,8 +82,8 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
   await pg.fill('#klp-gel', '1'); await pg.selectOption('#klp-warna', 'Merah');
   console.log('kelompok awal:', await pg.textContent('#klp-list p'), '| nomor:', await pg.$$eval('#klp-list tbody tr .bib', (b) => b.map((x) => x.textContent).join(',')));
   const calon = await pg.$$eval('#klp-opsi option', (o) => o.filter((x) => /Gel\. 2/.test(x.textContent)).map((x) => x.value));
-  await pg.fill('#klp-nama', calon[0]); await pg.fill('#klp-no', '5'); await pg.click('#klp-go');
-  console.log('nomor 5 (bentrok):', await pg.textContent('#klp-msg'));
+  await pg.fill('#klp-nama', calon[0]); await pg.fill('#klp-no', '55'); await pg.click('#klp-go');
+  console.log('nomor 55 (bentrok):', await pg.textContent('#klp-msg'));
   await pg.fill('#klp-no', '71'); await pg.click('#klp-go');
   await pg.waitForFunction(() => /masuk kelompok/.test(document.querySelector('#klp-msg').textContent));
   console.log('tambah nomor 71:', await pg.textContent('#klp-msg'));
