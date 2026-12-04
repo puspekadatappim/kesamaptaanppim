@@ -474,6 +474,8 @@ test('foto.baca: model bisa diganti, galat Gemini diterjemahkan, input foto diva
   g.net.handler = () => ({ code: 429, body: { error: { message: 'quota' } } });
   assert.equal(foto().code, 'busy');
   assert.match(g.net.calls[0].url, /gemini-uji/);
+  g.net.handler = () => ({ code: 402, body: { error: { message: 'Your prepayment credits are depleted.' } } });
+  assert.match(foto().error, /kredit Gemini habis/);
   g.net.handler = () => ({ code: 200, body: { candidates: [{ content: { parts: [{ text: 'bukan json' }] } }] } });
   assert.equal(foto().code, 'ai');
   assert.equal(foto({ mime: 'text/html' }).code, 'bad_request');

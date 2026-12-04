@@ -717,6 +717,7 @@ function panggilGemini_(key, model, prompt, mime, data, skema) {
     const pesan = String((body.error && body.error.message) || 'HTTP ' + code).slice(0, 160);
     console.error('Gemini gagal ' + code + ': ' + pesan);
     if (code === 429) throw fail_('busy', 'Kuota Gemini habis atau terlalu banyak permintaan. Coba lagi sebentar.');
+    if (code === 402) throw fail_('ai', 'Saldo/kredit Gemini habis. Isi ulang kredit atau atur billing di AI Studio (ai.studio/projects), lalu coba lagi.');
     if (code >= 400 && code < 500) throw fail_('ai', 'Gemini menolak permintaan (periksa GEMINI_API_KEY dan GEMINI_MODEL): ' + pesan);
     throw fail_('ai', 'Layanan Gemini sedang bermasalah. Coba lagi.');
   }
