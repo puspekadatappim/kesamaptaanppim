@@ -33,6 +33,15 @@ Data pribadi taruna **tidak** disimpan di repo ini; semuanya ada di Google Sheet
    - Yang memiliki akses: **Siapa saja**
    Salin **URL aplikasi web** (berakhiran `/exec`).
 
+### 1b. Baca foto formulir manual dengan AI (opsional)
+1. Buat kunci API Gemini di [Google AI Studio](https://aistudio.google.com/apikey). Sebaiknya pakai proyek yang **billing-nya aktif** (tingkat berbayar):
+   pada tingkat gratis, Google dapat memakai isi permintaan (termasuk foto lembar berisi nama taruna) untuk meningkatkan layanannya.
+2. Di editor Apps Script: **Setelan proyek → Properti skrip → Tambahkan properti**: `GEMINI_API_KEY` = kunci tadi.
+   Opsional `GEMINI_MODEL` (bawaan `gemini-flash-latest`) bila ingin model tertentu.
+   Kunci hanya tersimpan di Apps Script dan tidak pernah dikirim ke browser atau repo ini.
+3. Pilih fungsi **`cekGemini`** → **Jalankan** → izinkan akses *terhubung ke layanan eksternal*. Log harus menunjukkan `HTTP 200`.
+4. Terapkan versi baru deployment (lihat *Memperbarui*).
+
 ### 2. GitHub Pages
 1. Isi `API_URL` di [`config.js`](config.js) dengan URL `/exec` tadi, lalu commit.
 2. Repo **Settings → Pages** → Source: *Deploy from a branch*, Branch: `main` / `(root)` → Save.
@@ -43,6 +52,7 @@ Data pribadi taruna **tidak** disimpan di repo ini; semuanya ada di Google Sheet
   Layar TV memuat ulang sendiri dalam ±1 menit setelah versi baru tayang; HP testor juga, selama tidak sedang mengetik atau menyimpan.
 - **API** (`apps-script/Code.gs`): tempel ulang di editor Apps Script, lalu **Terapkan → Kelola deployment → edit (ikon pensil) → Versi: Versi baru → Terapkan**.
   URL `/exec` tetap sama.
+- Setelah memperbarui `Code.gs` yang menambah kolom (misalnya `urutProdi` di sheet Kegiatan), jalankan `setup` sekali agar judul kolom baru tertulis.
 - Ganti PIN admin: jalankan fungsi `gantiPinAdmin` di editor Apps Script, lihat log.
 
 ## Alur di hari tes
@@ -52,6 +62,8 @@ Data pribadi taruna **tidak** disimpan di repo ini; semuanya ada di Google Sheet
    setiap kelompok diusahakan memakai blok 10 nomor yang lengkap (misal Merah 7 rusak → kelompok itu memakai Merah 71–80),
    hanya bila tidak ada blok lengkap kekurangan diisi rompi cadangan (kelompok bisa 11–12 orang),
    dan nomor tidak berulang dalam satu gelombang.
+   **Urutan prodi** (panel nomor dada) bisa diatur per kegiatan dengan tombol ↑/↓, misalnya TEP dulu lalu TBJP;
+   perkiraan isi tiap gelombang langsung tampil, dan urutan berlaku setelah *Bagi nomor dada* ditekan. *Kembalikan urutan baku* = TBJP, TEP, TMP, MTP.
 2. Di tab **Testor**, admin menugaskan pegawai ke tiap pos (satu orang boleh di beberapa pos), lalu **Bagi kelompok testor otomatis**
    membagi warna kelompok secara acak dan rata untuk Garjas A, Push Up, dan Sit Up.
    Testor langsung terbuka di kelompok dan gelombang yang belum selesai, tetapi tetap bisa pindah kelompok bila ada testor berhalangan.
@@ -67,7 +79,11 @@ Data pribadi taruna **tidak** disimpan di repo ini; semuanya ada di Google Sheet
 5. Testor mencatat di HP (Garjas A: putaran + kelebihan jarak; Garjas B: pilih pos).
 6. Setelah semua pos selesai, admin menekan **Nyatakan kegiatan selesai** di tab Lembar Peserta: input testor dikunci server dan
    lembar baru dibuat (selama tes berlangsung lembar tidak dibuat agar aplikasi ringan; admin bisa *Buka kembali* untuk koreksi).
-7. Admin mencetak lembar, atau **Export arsip semua peserta** (satu file HTML berisi seluruh lembar dan TTD, bisa dicetak ke PDF), dan per peserta dan mengunduh rekap CSV.
+7. Bila ada pos yang memakai formulir kertas (misalnya jaringan putus), admin membuka **Dashboard → Input nilai dari foto formulir manual**:
+   pilih formulir A/B, gelombang, dan warna, ambil foto lembar, lalu **Baca dengan AI**. Hasil tampil berdampingan dengan nilai di sistem;
+   baris yang meragukan atau di luar batas tidak dicentang otomatis. Admin memeriksa dan mengoreksi, lalu **Simpan yang dicentang**.
+   Simpanan tercatat di sheet Log sebagai *Admin (foto formulir)*, dan kolom seleksior memakai testor kelompok itu. Foto tidak disimpan.
+8. Admin mencetak lembar, atau **Export arsip semua peserta** (satu file HTML berisi seluruh lembar dan TTD, bisa dicetak ke PDF), dan per peserta dan mengunduh rekap CSV.
 
 ## Siapa mengetes siapa
 Setiap nilai yang disimpan testor mencatat id testor per pos (kolom `olehA`, `olehB1`, `olehB2`, `olehB3` di sheet Peserta) dan satu baris di sheet **Log**.

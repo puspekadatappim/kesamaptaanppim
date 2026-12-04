@@ -44,6 +44,8 @@ function makeGas() {
   const sheets = new Map();
   const cache = new Map();
   const props = new Map();
+  // Panggilan keluar (Gemini) dijawab oleh net.handler(url, opts) -> { code, body }; tanpa handler dianggap error.
+  const net = { handler: null, calls: [] };
   const ss = {
     getSheetByName: (n) => sheets.get(n) || null,
     insertSheet: (n) => { const s = makeSheet(n); sheets.set(n, s); return s; },
@@ -58,12 +60,20 @@ function makeGas() {
     Utilities: { getUuid: () => crypto.randomUUID(), formatDate: (d) => d.toISOString().slice(0, 10) },
     Session: { getScriptTimeZone: () => 'Asia/Jakarta' },
     Logger: { log: () => {} },
+    UrlFetchApp: {
+      fetch: (url, opts) => {
+        net.calls.push({ url, opts });
+        if (!net.handler) throw new Error('UrlFetchApp tidak dimock');
+        const { code, body } = net.handler(url, opts);
+        return { getResponseCode: () => code, getContentText: () => (typeof body === 'string' ? body : JSON.stringify(body)) };
+      },
+    },
   };
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'Code.gs'), 'utf8'), ctx);
   const post = (body) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify(body) } }).content);
   const get = (params) => JSON.parse(ctx.doGet({ parameter: params }).content);
-  return { ctx, ss, sheets, cache, props, post, get };
+  return { ctx, ss, sheets, cache, props, post, get, net };
 }
 
 module.exports = { makeGas };

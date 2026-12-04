@@ -5,10 +5,10 @@
 
   const TIMEOUT_MS = cfg.TIMEOUT_MS || 45000;
 
-  async function request(url, init) {
+  async function request(url, init, timeoutMs) {
     let res;
     const ctl = typeof AbortController === 'function' ? new AbortController() : null;
-    const timer = ctl ? setTimeout(() => ctl.abort(), TIMEOUT_MS) : null;
+    const timer = ctl ? setTimeout(() => ctl.abort(), timeoutMs || TIMEOUT_MS) : null;
     try {
       res = await fetch(url, { redirect: 'follow', ...init, ...(ctl ? { signal: ctl.signal } : {}) });
     } catch (e) {
@@ -30,11 +30,11 @@
   root.Api = Object.freeze({
     configured: () => Boolean(cfg.API_URL),
     pollMs: cfg.POLL_MS || 5000,
-    call: (action, payload = {}) => request(cfg.API_URL, {
+    call: (action, payload = {}, opts = {}) => request(cfg.API_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({ action, ...payload }),
-    }),
+    }, opts.timeoutMs),
     layar: (k, v) => request(cfg.API_URL + '?' + new URLSearchParams({ action: 'layar', k, v: v || '' })),
   });
 })(window);

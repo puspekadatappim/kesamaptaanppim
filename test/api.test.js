@@ -426,3 +426,78 @@ test('link TTD koordinator: tanpa PIN, sekali pakai, batal bila koordinator diga
   assert.equal(g.post({ action: 'koordinator.cek', token: t2 }).code, 'auth', 'koordinator diganti');
   assert.equal(admin('koordinator.ttdAmbil', { kegiatanId: keg.id }).data, null, 'TTD Dewi tidak dipakai untuk koordinator lain');
 });
+
+/* ---------- baca foto formulir manual (Gemini) ---------- */
+function siapFoto() {
+  const s = siap();
+  const add = s.admin('peserta.add', { kegiatanId: s.keg.id, rows: [{ nit: '2510011', nama: 'ACHMAD', jk: 'L', prodi: 'D3 TBJP' }, { nit: '2510022', nama: 'NABILA', jk: 'P', prodi: 'D3 MTP' }] }).data.added;
+  s.admin('peserta.updateMany', { kegiatanId: s.keg.id, updates: [
+    { id: add[0].id, patch: { gelombang: '1', warna: 'Merah', noDada: '1' } },
+    { id: add[1].id, patch: { gelombang: '1', warna: 'Merah', noDada: '2' } },
+  ] });
+  const foto = (extra = {}) => s.admin('foto.baca', { kegiatanId: s.keg.id, jenis: 'A', gelombang: '1', warna: 'Merah', mime: 'image/jpeg', gambar: 'QUJD', ...extra });
+  const jawab = (obj) => { s.g.net.handler = () => ({ code: 200, body: { candidates: [{ content: { parts: [{ text: JSON.stringify(obj) }] } }] } }); };
+  return { ...s, add, foto, jawab };
+}
+
+test('foto.baca: tanpa GEMINI_API_KEY ditolak dengan pesan setup, testor tidak boleh', () => {
+  const { g, keg, foto } = siapFoto();
+  assert.equal(foto().code, 'setup');
+  assert.equal(g.post({ action: 'foto.baca', pin: keg.pinTestor, kegiatanId: keg.id, jenis: 'A' }).code, 'forbidden');
+});
+
+test('foto.baca: hasil AI dicocokkan dengan nomor dada, nilai di luar batas ditandai, kunci tidak bocor', () => {
+  const { g, add, foto, jawab } = siapFoto();
+  g.props.set('GEMINI_API_KEY', 'kunci-rahasia');
+  jawab({ baris: [{ noDada: '01', putaran: 5, lebih: 120, yakin: 'tinggi' }, { noDada: '2', putaran: 99, lebih: null, yakin: 'rendah', keterangan: 'sakit' }, { noDada: '77', putaran: 4, yakin: 'sedang' }] });
+  const r = foto();
+  assert.equal(r.ok, true, r.error);
+  assert.deepEqual(r.data.baris[0], { pesertaId: add[0].id, noDada: '1', nama: 'ACHMAD', nilai: { lariPutaran: 5, lariLebih: 120 }, salah: [], keterangan: '', yakin: 'tinggi' });
+  assert.deepEqual(r.data.baris[1].nilai, {});
+  assert.deepEqual(r.data.baris[1].salah, ['lariPutaran']);
+  assert.deepEqual(r.data.asing, ['77']);
+  assert.deepEqual(r.data.hilang, []);
+  const call = g.net.calls[0];
+  assert.match(call.url, /models\/gemini-flash-latest:generateContent$/);
+  assert.equal(call.opts.headers['x-goog-api-key'], 'kunci-rahasia');
+  assert.equal(JSON.stringify(r).includes('kunci-rahasia'), false);
+  const kirim = JSON.parse(call.opts.payload);
+  assert.equal(kirim.contents[0].parts[1].inline_data.data, 'QUJD');
+  assert.match(kirim.contents[0].parts[0].text, /seharusnya: 1, 2\./);
+  assert.equal(kirim.contents[0].parts[0].text.includes('ACHMAD'), false, 'nama peserta tidak dikirim di prompt');
+});
+
+test('foto.baca: model bisa diganti, galat Gemini diterjemahkan, input foto divalidasi', () => {
+  const { g, foto } = siapFoto();
+  g.props.set('GEMINI_API_KEY', 'k');
+  g.props.set('GEMINI_MODEL', 'gemini-uji');
+  g.net.handler = () => ({ code: 429, body: { error: { message: 'quota' } } });
+  assert.equal(foto().code, 'busy');
+  assert.match(g.net.calls[0].url, /gemini-uji/);
+  g.net.handler = () => ({ code: 200, body: { candidates: [{ content: { parts: [{ text: 'bukan json' }] } }] } });
+  assert.equal(foto().code, 'ai');
+  assert.equal(foto({ mime: 'text/html' }).code, 'bad_request');
+  assert.equal(foto({ gambar: '<script>' }).code, 'bad_request');
+  assert.equal(foto({ jenis: 'C' }).code, 'bad_request');
+  assert.equal(foto({ warna: 'Kuning' }).code, 'not_found');
+});
+
+test('simpan dari foto: log ditandai dan oleh diisi testor kelompok yang valid', () => {
+  const { g, admin, keg, add } = siapFoto();
+  const t = admin('testor.add', { kegiatanId: keg.id, rows: [{ nama: 'Budi', nip: '1', pos: 'A', warna: 'Merah' }, { nama: 'Sri', nip: '2', pos: 'B1', warna: 'Merah' }] }).data;
+  const idA = (t.added || t).find((x) => x.pos === 'A').id;
+  const idB1 = (t.added || t).find((x) => x.pos === 'B1').id;
+  const r = admin('peserta.updateMany', { kegiatanId: keg.id, sumber: 'foto', oleh: { A: idA, B1: idA }, updates: [{ id: add[0].id, patch: { lariPutaran: 5, lariLebih: 10 } }] });
+  assert.equal(r.ok, true, r.error);
+  assert.equal(r.data[0].peserta.olehA, idA);
+  assert.notEqual(r.data[0].peserta.olehB1, idA, 'testor pos lain tidak dipakai');
+  assert.ok(idB1);
+  const log = g.ss.getSheetByName('Log').rows.filter((x) => x && x[3] === 'Admin (foto formulir)');
+  assert.equal(log.length, 1);
+});
+
+test('urutan prodi per kegiatan disimpan dan dibersihkan', () => {
+  const { admin, keg } = siap();
+  const k = admin('kegiatan.save', { kegiatan: { id: keg.id, urutProdi: 'tep, TBJP,TEP,<x>,mtp' } }).data;
+  assert.equal(k.urutProdi, 'TEP,TBJP,MTP');
+});

@@ -295,3 +295,12 @@ test('beberapa rompi rusak di warna berbeda, semua kelompok tetap berurutan bila
   a.forEach((x) => kelompok.set(x.gelombang + ' ' + x.warna, [...(kelompok.get(x.gelombang + ' ' + x.warna) || []), Number(x.noDada)]));
   [...kelompok.values()].forEach((ns) => assert.equal(ns[ns.length - 1] - ns[0], ns.length - 1, `berurutan: ${ns.join(',')}`));
 });
+
+test('urutan prodi bisa diatur per kegiatan; prodi yang tidak disebut menyusul', () => {
+  const urut = G.urutanProdi('TEP, mtp');
+  assert.deepEqual(urut, ['TEP', 'MTP', 'TBJP', 'TMP']);
+  const list = ['D3 TBJP', 'D3 TMP', 'D3 MTP', 'Lainnya', 'D3 TEP'];
+  assert.deepEqual([...list].sort((a, b) => G.bandingProdi(a, b, urut)), ['D3 TEP', 'D3 MTP', 'D3 TBJP', 'D3 TMP', 'Lainnya']);
+  assert.deepEqual([...list].sort(G.bandingProdi), ['D3 TBJP', 'D3 TEP', 'D3 TMP', 'D3 MTP', 'Lainnya'], 'tanpa urutan = baku');
+  assert.deepEqual(G.urutanProdi(''), G.PRODI_URUT);
+});

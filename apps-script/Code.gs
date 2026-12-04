@@ -18,7 +18,7 @@
 
 const SHEET = { kegiatan: 'Kegiatan', peserta: 'Peserta', taruna: 'Taruna', pegawai: 'Pegawai', testor: 'Testor', log: 'Log', ttdPeserta: 'TtdPeserta', rompi: 'Rompi' };
 // 'selesai': waktu admin menyatakan kegiatan selesai (input testor dikunci, lembar dibuat). Kolom baru selalu di akhir.
-const KEG_COLS = ['id', 'periode', 'tanggal', 'kota', 'koordinator', 'nip', 'maxNo', 'pinTestor', 'kodeLayar', 'createdAt', 'updatedAt', 'selesai'];
+const KEG_COLS = ['id', 'periode', 'tanggal', 'kota', 'koordinator', 'nip', 'maxNo', 'pinTestor', 'kodeLayar', 'createdAt', 'updatedAt', 'selesai', 'urutProdi'];
 const PES_COLS = ['id', 'kegiatanId', 'nit', 'nama', 'jk', 'prodi', 'angkatan', 'tingkat', 'gelombang', 'warna', 'noDada', 'noFormulir',
   'usia', 'tensi', 'izin', 'lariPutaran', 'lariLebih', 'pushUp', 'sitUp', 'shuttle', 'createdAt', 'updatedAt',
   // Testor yang terakhir mengisi tiap pos (untuk TTD di lembar peserta). Kolom baru selalu ditambahkan di akhir.
@@ -35,7 +35,7 @@ const NUM_FIELDS = {
   shuttle: [5, 60, false], usia: [0, 99, true], tingkat: [0, 9, true], maxNo: [10, 990, true],
   createdAt: [0, 1e14, true], updatedAt: [0, 1e14, true], selesai: [0, 1e14, true], nomor: [1, 999, true],
 };
-const KEG_EDITABLE = ['periode', 'tanggal', 'kota', 'koordinator', 'nip', 'maxNo'];
+const KEG_EDITABLE = ['periode', 'tanggal', 'kota', 'koordinator', 'nip', 'maxNo', 'urutProdi'];
 const PES_EDITABLE_ADMIN = ['nit', 'nama', 'jk', 'prodi', 'angkatan', 'tingkat', 'gelombang', 'warna', 'noDada', 'noFormulir',
   'usia', 'tensi', 'izin', 'lariPutaran', 'lariLebih', 'pushUp', 'sitUp', 'shuttle'];
 const PES_EDITABLE_TESTOR = ['lariPutaran', 'lariLebih', 'pushUp', 'sitUp', 'shuttle', 'tensi', 'izin', 'usia'];
@@ -147,7 +147,12 @@ const ROUTES = {
     const akses = who.role === 'admin' ? AKSES_ADMIN : aksesTestor_(req);
     return withLock_(() => updatePeserta_(req.kegiatanId, [{ id: req.id, patch: req.patch }], akses))[0];
   },
-  'peserta.updateMany': (req) => { needAdmin_(req); return withLock_(() => updatePeserta_(req.kegiatanId, req.updates || [], AKSES_ADMIN)); },
+  'peserta.updateMany': (req) => {
+    needAdmin_(req);
+    const akses = req.sumber === 'foto' ? aksesFoto_(req.kegiatanId, req.oleh) : AKSES_ADMIN;
+    return withLock_(() => updatePeserta_(req.kegiatanId, req.updates || [], akses));
+  },
+  'foto.baca': (req) => { needAdmin_(req); return bacaFoto_(req); },
   'pegawai.list': (req) => { needAdmin_(req); return listPegawai_(); },
   'testor.list': (req) => { needAdmin_(req); return listTestor_(req.kegiatanId); },
   'testor.add': (req) => { needAdmin_(req); return withLock_(() => addTestor_(req.kegiatanId, req.rows || [])); },
@@ -303,7 +308,7 @@ function now_() {
 /* ---------------- kegiatan ---------------- */
 
 function publicKegiatan_(k) {
-  return { id: k.id, periode: k.periode, tanggal: k.tanggal, kota: k.kota, koordinator: k.koordinator, nip: k.nip, maxNo: k.maxNo, selesai: k.selesai };
+  return { id: k.id, periode: k.periode, tanggal: k.tanggal, kota: k.kota, koordinator: k.koordinator, nip: k.nip, maxNo: k.maxNo, selesai: k.selesai, urutProdi: k.urutProdi };
 }
 
 function listKegiatan_() {
@@ -320,7 +325,7 @@ function uniquePin_(existing) {
 function saveKegiatan_(input) {
   const all = readRows_(SHEET.kegiatan, KEG_COLS);
   const patch = {};
-  KEG_EDITABLE.forEach((c) => { if (c in input) patch[c] = clean_(c, input[c]); });
+  KEG_EDITABLE.forEach((c) => { if (c in input) patch[c] = c === 'urutProdi' ? cleanUrutProdi_(input[c]) : clean_(c, input[c]); });
   if (input.id) {
     const i = all.findIndex((k) => k.id === input.id);
     if (i < 0) throw fail_('not_found', 'Kegiatan tidak ditemukan.');
@@ -333,6 +338,12 @@ function saveKegiatan_(input) {
   sheet_(SHEET.kegiatan).appendRow(toRow_(KEG_COLS, k));
   tandaiUbah_(SHEET.kegiatan);
   return k;
+}
+
+/** Urutan prodi untuk pembagian gelombang, mis. "TEP,TBJP,MTP,TMP": hanya kode huruf/angka, tanpa duplikat. */
+function cleanUrutProdi_(v) {
+  const kode = String(v || '').toUpperCase().split(',').map((x) => x.trim()).filter((x) => /^[A-Z0-9]{2,10}$/.test(x));
+  return [...new Set(kode)].slice(0, 12).join(',');
 }
 
 function resetPinTestor_(kegiatanId) {
@@ -598,6 +609,169 @@ function aksesTestor_(req) {
   milik.forEach((x) => { olehMap[x.pos] = olehMap[x.pos] || x.id; });
   const allowed = [...new Set(milik.flatMap((x) => POS_FIELDS[x.pos] || []))];
   return { allowed, label: t.nama, pos: milik.map((x) => x.pos).join(','), testorId: t.id, olehMap };
+}
+
+/** Nilai dari foto formulir manual disimpan admin; kolom TTD/NAMA SELEKSIOR memakai testor kelompok yang dipilih. */
+function aksesFoto_(kegiatanId, oleh) {
+  const daftar = listTestor_(kegiatanId);
+  const olehMap = {};
+  Object.keys(oleh || {}).forEach((pos) => {
+    const t = daftar.find((x) => x.id === String(oleh[pos] || '') && x.pos === pos);
+    if (t) olehMap[pos] = t.id;
+  });
+  return { allowed: PES_EDITABLE_ADMIN, label: 'Admin (foto formulir)', pos: '', testorId: '', olehMap };
+}
+
+/* ---------------- baca foto formulir manual dengan Gemini ----------------
+   Kunci API disimpan di Properti skrip GEMINI_API_KEY (tidak pernah dikirim ke browser);
+   model bisa diganti lewat GEMINI_MODEL. Foto tidak disimpan di server. */
+const GEMINI_MODEL_BAWAAN = 'gemini-flash-latest';
+const FOTO_MAKS_BASE64 = 7000000; // ±5 MB gambar
+const FOTO_MAKS_PER_10MIN = 40;
+const FOTO_MAKS_BARIS = 40;
+const FOTO_YAKIN = ['tinggi', 'sedang', 'rendah'];
+const FOTO_MIME = ['image/jpeg', 'image/png', 'image/webp'];
+
+function bacaFoto_(req) {
+  const jenis = req.jenis === 'A' || req.jenis === 'B' ? req.jenis : '';
+  if (!jenis) throw fail_('bad_request', 'Jenis formulir harus A atau B.');
+  const gambar = String(req.gambar || '');
+  if (FOTO_MIME.indexOf(req.mime) < 0 || !gambar || gambar.length > FOTO_MAKS_BASE64 || /[^A-Za-z0-9+/=]/.test(gambar)) {
+    throw fail_('bad_request', 'Foto tidak valid atau terlalu besar.');
+  }
+  const props = PropertiesService.getScriptProperties();
+  const key = props.getProperty('GEMINI_API_KEY');
+  if (!key) throw fail_('setup', 'Kunci API Gemini belum diatur. Isi GEMINI_API_KEY di Apps Script: Setelan proyek > Properti skrip.');
+  const gel = String(req.gelombang || '').trim();
+  const warna = String(req.warna || '').trim();
+  const kelompok = readRows_(SHEET.peserta, PES_COLS)
+    .filter((p) => p.kegiatanId === req.kegiatanId && String(p.gelombang) === gel && p.warna === warna);
+  if (!kelompok.length) throw fail_('not_found', 'Tidak ada peserta di gelombang ' + gel + ' warna ' + warna + '.');
+  const cache = CacheService.getScriptCache();
+  const n = Number(cache.get('foto_n') || 0);
+  if (n >= FOTO_MAKS_PER_10MIN) throw fail_('busy', 'Terlalu banyak foto dibaca dalam 10 menit. Coba lagi sebentar.');
+  cache.put('foto_n', String(n + 1), 600);
+  const hasil = panggilGemini_(key, props.getProperty('GEMINI_MODEL') || GEMINI_MODEL_BAWAAN,
+    promptFoto_(jenis, gel, warna, kelompok), req.mime, gambar, skemaFoto_(jenis));
+  return cocokkanFoto_(jenis, kelompok, hasil);
+}
+
+function promptFoto_(jenis, gel, warna, kelompok) {
+  const nomor = kelompok.map((p) => String(p.noDada)).sort((a, b) => Number(a) - Number(b) || a.localeCompare(b)).join(', ');
+  const umum = 'Foto ini adalah formulir ujian kesamaptaan taruna yang dicetak lalu diisi tangan oleh testor. ' +
+    'Gelombang ' + gel + ', warna nomor dada ' + warna + '. Nomor dada yang tercetak di kolom NO DADA seharusnya: ' + nomor + '.\n' +
+    'Aturan: baca setiap baris tabel yang punya nomor dada. Ambil nomor dada dari kolom NO DADA (tercetak). ' +
+    'Bila angka dicoret lalu ditulis ulang, pakai angka terakhir. Sel kosong, setrip atau tidak terbaca = null; jangan menebak. ' +
+    'Isi "yakin" dengan rendah bila tulisan meragukan, sedang bila cukup jelas, tinggi bila sangat jelas. ' +
+    'Abaikan kolom NAMA, TTD, kop, dan catatan cetak. Tulis isi kolom KETERANGAN apa adanya (singkat).';
+  if (jenis === 'A') {
+    return umum + '\nFormulir A (lari 12 menit): kolom PUTARAN berisi 6 kotak; setiap kotak bertanda silang (X) = 1 putaran 600 meter, ' +
+      'kotak bertanda setrip (-) atau kosong tidak dihitung. "putaran" = jumlah kotak bertanda X. ' +
+      '"lebih" = angka di kolom KELEBIHAN JARAK dalam meter (bilangan bulat 0-599).';
+  }
+  return umum + '\nFormulir B: "pushUp" = angka di kolom PUSH UP, "sitUp" = angka di kolom SIT UP (bilangan bulat), ' +
+    '"shuttle" = waktu di kolom SHUTTLE RUN dalam detik (boleh desimal, koma = titik desimal).';
+}
+
+function skemaFoto_(jenis) {
+  const angka = (tipe) => ({ type: tipe, nullable: true });
+  const nilai = jenis === 'A'
+    ? { putaran: angka('INTEGER'), lebih: angka('INTEGER') }
+    : { pushUp: angka('INTEGER'), sitUp: angka('INTEGER'), shuttle: angka('NUMBER') };
+  return {
+    type: 'OBJECT',
+    properties: {
+      baris: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          properties: Object.assign({ noDada: { type: 'STRING' } }, nilai, {
+            keterangan: { type: 'STRING' },
+            yakin: { type: 'STRING', enum: FOTO_YAKIN },
+          }),
+          required: ['noDada', 'yakin'],
+        },
+      },
+      catatan: { type: 'STRING' },
+    },
+    required: ['baris'],
+  };
+}
+
+function panggilGemini_(key, model, prompt, mime, data, skema) {
+  const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent';
+  const res = UrlFetchApp.fetch(url, {
+    method: 'post',
+    contentType: 'application/json',
+    headers: { 'x-goog-api-key': key },
+    muteHttpExceptions: true,
+    payload: JSON.stringify({
+      contents: [{ role: 'user', parts: [{ text: prompt }, { inline_data: { mime_type: mime, data: data } }] }],
+      generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: skema },
+    }),
+  });
+  const code = res.getResponseCode();
+  let body = {};
+  try { body = JSON.parse(res.getContentText()); } catch (e) { body = {}; }
+  if (code !== 200) {
+    const pesan = String((body.error && body.error.message) || 'HTTP ' + code).slice(0, 160);
+    console.error('Gemini gagal ' + code + ': ' + pesan);
+    if (code === 429) throw fail_('busy', 'Kuota Gemini habis atau terlalu banyak permintaan. Coba lagi sebentar.');
+    if (code >= 400 && code < 500) throw fail_('ai', 'Gemini menolak permintaan (periksa GEMINI_API_KEY dan GEMINI_MODEL): ' + pesan);
+    throw fail_('ai', 'Layanan Gemini sedang bermasalah. Coba lagi.');
+  }
+  const kandidat = (body.candidates || [])[0] || {};
+  const teks = ((kandidat.content || {}).parts || []).map((x) => x.text || '').join('');
+  try {
+    return JSON.parse(teks);
+  } catch (e) {
+    throw fail_('ai', 'Jawaban AI tidak bisa dibaca. Ulangi dengan foto yang lebih jelas dan lurus.');
+  }
+}
+
+/** Cocokkan baris hasil AI dengan peserta kelompok lewat nomor dada; nilai di luar batas ditandai, tidak disimpan. */
+function cocokkanFoto_(jenis, kelompok, hasil) {
+  const norm = (v) => String(v === null || v === undefined ? '' : v).trim().replace(/^0+(?=\d)/, '');
+  const byNo = new Map(kelompok.map((p) => [norm(p.noDada), p]));
+  const peta = jenis === 'A' ? { lariPutaran: 'putaran', lariLebih: 'lebih' } : { pushUp: 'pushUp', sitUp: 'sitUp', shuttle: 'shuttle' };
+  const terlihat = new Set();
+  const asing = [];
+  const baris = [];
+  (Array.isArray(hasil && hasil.baris) ? hasil.baris : []).slice(0, FOTO_MAKS_BARIS).forEach((r) => {
+    const no = norm(r && r.noDada).slice(0, 10);
+    const p = byNo.get(no);
+    if (!p) { if (no && asing.indexOf(no) < 0) asing.push(no); return; }
+    if (terlihat.has(p.id)) return;
+    terlihat.add(p.id);
+    const nilai = {};
+    const salah = [];
+    Object.keys(peta).forEach((field) => {
+      const v = r[peta[field]];
+      if (v === null || v === undefined || v === '') return;
+      try { nilai[field] = clean_(field, v); } catch (e) { salah.push(field); }
+    });
+    baris.push({
+      pesertaId: p.id, noDada: p.noDada, nama: p.nama, nilai: nilai, salah: salah,
+      keterangan: String(r.keterangan || '').slice(0, 100),
+      yakin: FOTO_YAKIN.indexOf(r.yakin) >= 0 ? r.yakin : 'rendah',
+    });
+  });
+  const hilang = kelompok.filter((p) => !terlihat.has(p.id)).map((p) => ({ pesertaId: p.id, noDada: p.noDada, nama: p.nama }));
+  return { jenis: jenis, baris: baris, asing: asing, hilang: hilang, catatan: String((hasil && hasil.catatan) || '').slice(0, 200) };
+}
+
+/** Jalankan sekali dari editor setelah mengisi GEMINI_API_KEY: memberi izin akses internet dan menguji kunci. */
+function cekGemini() {
+  const props = PropertiesService.getScriptProperties();
+  const key = props.getProperty('GEMINI_API_KEY');
+  if (!key) throw new Error('GEMINI_API_KEY belum diisi di Setelan proyek > Properti skrip.');
+  const model = props.getProperty('GEMINI_MODEL') || GEMINI_MODEL_BAWAAN;
+  const res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
+    method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': key }, muteHttpExceptions: true,
+    payload: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'Jawab satu kata: siap' }] }] }),
+  });
+  Logger.log('Gemini (' + model + ') menjawab HTTP ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 300));
+  return res.getResponseCode();
 }
 
 /* ---------------- tanda tangan testor ---------------- */

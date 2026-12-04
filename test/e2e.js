@@ -74,6 +74,14 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
   await pg.waitForFunction(() => /cadangan/.test(document.querySelector('#rompi-msg').textContent));
   console.log('inventaris:', await pg.textContent('#rompi-info'), '|', await pg.$$eval('#rompi-ringkas tbody tr', (tr) => tr.map((r) => [...r.cells].map((c) => c.textContent.trim()).join(' ')).join(' / ')));
   await pg.screenshot({ path: process.argv[2] + '/e2e-rompi.png', fullPage: true });
+  // Urutan prodi per kegiatan: TEP dinaikkan ke urutan pertama, lalu dikembalikan ke baku.
+  await pg.click('#d-prodi button[data-geser="TEP"][data-arah="-1"]');
+  await pg.waitForFunction(() => /tersimpan/.test(document.querySelector('#d-prodi-msg').textContent));
+  console.log('urutan prodi diubah:', (await pg.$$eval('#d-prodi .prodi-item', (x) => x.map((e) => e.textContent.replace(/[↑↓]/g, '').trim()))).join(' > '), '|', (await pg.textContent('#d-prodi ul.perkiraan li')).trim(), '| tersimpan:', g.ss.getSheetByName('Kegiatan').rows[1][12]);
+  if (!/Gelombang 1: TEP/.test(await pg.textContent('#d-prodi ul.perkiraan'))) throw new Error('perkiraan gelombang tidak mengikuti urutan prodi');
+  await pg.click('#d-prodi-baku');
+  await pg.waitForFunction(() => /tersimpan/.test(document.querySelector('#d-prodi-msg').textContent) && document.querySelector('#d-prodi-baku').disabled);
+  console.log('urutan prodi baku lagi:', (await pg.$$eval('#d-prodi .prodi-item', (x) => x.map((e) => e.textContent.replace(/[↑↓]/g, '').trim()))).join(' > '));
   await pg.click('#d-go'); await pg.click('#d-go');
   await pg.waitForFunction(() => /Selesai/.test(document.querySelector('#d-msg').textContent));
   console.log('dada:', await pg.textContent('#d-msg'), '| dup rows:', await pg.locator('#p-list tr.dup').count());
@@ -130,6 +138,40 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
   if (/class="nm"|NIT/.test(isiCetak)) throw new Error('crosscheck tidak boleh memuat nama/NIT peserta');
   await cetak.screenshot({ path: process.argv[2] + '/e2e-crosscheck.png', fullPage: true });
   await cetak.close();
+  {
+    // Foto formulir B gelombang 2 Kuning dibaca "AI" (Gemini dimock di Apps Script), diperiksa, lalu disimpan.
+    g.props.set('GEMINI_API_KEY', 'kunci-uji');
+    g.net.handler = (url, opts) => {
+      const teks = JSON.parse(opts.payload).contents[0].parts[0].text;
+      const nomor = teks.match(/seharusnya: ([^.]*)\./)[1].split(', ');
+      const baris = nomor.map((no, i) => (i === 1 ? { noDada: no, pushUp: 30, sitUp: 40, shuttle: 19.5, yakin: 'rendah' }
+        : i === 2 ? { noDada: no, pushUp: 500, sitUp: 41, shuttle: 18, yakin: 'tinggi' }
+          : { noDada: no, pushUp: 40 + i, sitUp: 45, shuttle: 17.2, yakin: 'tinggi', keterangan: i === 0 ? 'ok' : '' }));
+      return { code: 200, body: { candidates: [{ content: { parts: [{ text: JSON.stringify({ baris: [...baris, { noDada: '99', pushUp: 1, yakin: 'tinggi' }] }) }] } }] } };
+    };
+    await pg.selectOption('#foto-jenis', 'B');
+    await pg.selectOption('#foto-gel', '2');
+    await pg.selectOption('#foto-warna', 'Kuning');
+    await pg.setInputFiles('#foto-file-galeri', { name: 'lembar.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64') });
+    await pg.waitForFunction(() => !document.querySelector('#foto-baca').disabled);
+    await pg.click('#foto-baca');
+    await pg.waitForSelector('#foto-hasil tr[data-id]');
+    const nBaris = await pg.locator('#foto-hasil tr[data-id]').count();
+    const nCentang = await pg.locator('#foto-hasil [data-pilih]:checked').count();
+    console.log('foto: dikirim', g.net.calls.length, 'kali |', nBaris, 'baris |', nCentang, 'dicentang |', (await pg.textContent('#foto-hasil .foto-peringatan')).replace(/\s+/g, ' ').trim());
+    if (nCentang !== nBaris - 2) throw new Error('baris ragu/salah tidak boleh dicentang otomatis');
+    await pg.fill('#foto-hasil tr[data-id] >> nth=0 >> [data-f="pushUp"]', '33');
+    await pg.screenshot({ path: process.argv[2] + '/e2e-foto.png', fullPage: false, clip: await pg.locator('#foto-panel').boundingBox() });
+    await pg.click('#foto-simpan');
+    await pg.waitForFunction(() => /tersimpan dari foto/.test(document.querySelector('#foto-msg').textContent));
+    const pes = g.ss.getSheetByName('Peserta').rows;
+    const kol = pes[0];
+    const kuning2 = pes.slice(1).filter((r) => r[kol.indexOf('gelombang')] === '2' && r[kol.indexOf('warna')] === 'Kuning').sort((a, b) => a[kol.indexOf('noDada')] - b[kol.indexOf('noDada')]);
+    const nilai = kuning2.map((r) => `${r[kol.indexOf('noDada')]}:${r[kol.indexOf('pushUp')] ?? ''}/${r[kol.indexOf('sitUp')] ?? ''}/${r[kol.indexOf('shuttle')] ?? ''}`).join(' ');
+    console.log('foto tersimpan:', await pg.textContent('#foto-msg'), '|', nilai, '| log:', g.ss.getSheetByName('Log').rows.filter((r) => r && r[3] === 'Admin (foto formulir)').length);
+    if (kuning2[0][kol.indexOf('pushUp')] !== 33) throw new Error('koreksi admin tidak tersimpan');
+    if (kuning2[1][kol.indexOf('pushUp')] !== '' && kuning2[1][kol.indexOf('pushUp')] != null) throw new Error('baris ragu ikut tersimpan');
+  }
   {
     const [tw] = await Promise.all([pg.waitForEvent('popup'), pg.click('#tensi-cetak')]);
     await tw.waitForLoadState();

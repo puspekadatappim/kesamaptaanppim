@@ -41,7 +41,10 @@ const jkLabel = (jk) => (jk === 'P' ? 'Taruni' : 'Taruna');
 const meta = () => S.kegiatan.get(S.kid) || {};
 const tglPanjang = (iso) => (iso ? new Date(iso + 'T00:00:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }) : '');
 const uniq = (arr) => [...new Set(arr.filter(Boolean))].sort(natural);
-const byProdiNama = (a, b) => G.bandingProdi(a.prodi, b.prodi) || natural(a.nama, b.nama);
+/** Urutan prodi kegiatan aktif (diatur admin di panel nomor dada); bawaan TBJP, TEP, TMP, MTP. */
+const urutProdiKeg = () => G.urutanProdi(meta().urutProdi);
+const bandingProdiKeg = (a, b) => G.bandingProdi(a, b, urutProdiKeg());
+const byProdiNama = (a, b) => bandingProdiKeg(a.prodi, b.prodi) || natural(a.nama, b.nama);
 const store = {
   get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
   set: (k, v) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* preferensi tampilan saja */ } },
@@ -229,7 +232,7 @@ function refreshFilters() {
   fillSelect($('#f-warna'), [...G.WARNA_DADA.filter((w) => warnaAda.includes(w)), ...warnaAda.filter((w) => !G.WARNA_DADA.includes(w))], 'Semua warna');
   if (S.warnaAwal && warnaAda.includes(S.warnaAwal)) { $('#f-warna').value = S.warnaAwal; S.warnaAwal = ''; }
   if (S.gelAwal && S.loaded && all.length) { $('#f-gel').value = gelombangBerikut(all); S.gelAwal = false; }
-  fillSelect($('#f-prodi'), uniq(all.map((p) => p.prodi)).sort(G.bandingProdi), 'Semua');
+  fillSelect($('#f-prodi'), uniq(all.map((p) => p.prodi)).sort(bandingProdiKeg), 'Semua');
 }
 
 /* ---------- rekap ---------- */
@@ -646,7 +649,7 @@ async function loadMaster() {
   }
   if (!S.master.length) { $('#m-info').textContent = 'Sheet "Taruna" masih kosong. Tempel data dari Excel database taruna ke sheet tersebut (baris pertama = judul kolom).'; return; }
   fillSelect($('#t-tingkat'), uniq(S.master.map(tingkatLabel)), 'Semua tingkat');
-  fillSelect($('#t-prodi'), uniq(S.master.map((t) => t.prodi)).sort(G.bandingProdi), 'Semua prodi');
+  fillSelect($('#t-prodi'), uniq(S.master.map((t) => t.prodi)).sort(bandingProdiKeg), 'Semua prodi');
   renderMaster();
 }
 const tingkatLabel = (t) => (t.tingkat === null || t.tingkat === undefined || t.tingkat === '' ? '' : 'Tingkat ' + t.tingkat);
@@ -787,6 +790,7 @@ function onRompiTambah(e) {
   simpanRompi([{ warna: w, nomor: v.v, status: 'Tersedia', catatan: '' }], `${w} ${v.v} ditambahkan sebagai rompi cadangan.`);
 }
 function renderVests() {
+  renderUrutProdi();
   const n = S.peserta.size;
   const max = maxNo();
   const kap = adaInventaris() ? S.rompi.filter((r) => r.status === 'Tersedia').length : G.kapasitasRompi(max);
@@ -840,6 +844,49 @@ async function onAturDada() {
   } catch (e) { $('#d-msg').textContent = 'Terhenti sebagian.'; showError(e); }
   btn.disabled = false;
   onData();
+}
+
+/* ---------- urutan prodi untuk pembagian gelombang ---------- */
+function perkiraanGelombang() {
+  const list = semua().sort(URUT[$('#d-urut').value] || URUT.prodi);
+  if (!list.length) return '';
+  const baris = [];
+  for (let i = 0; i < list.length; i += G.PER_GELOMBANG) {
+    const hit = new Map();
+    list.slice(i, i + G.PER_GELOMBANG).forEach((p) => { const k = G.kodeProdi(p.prodi) || p.prodi || '–'; hit.set(k, (hit.get(k) || 0) + 1); });
+    baris.push(`<li>Gelombang ${i / G.PER_GELOMBANG + 1}: ${[...hit].map(([k, n]) => `${esc(k)} ${n}`).join(' · ')}</li>`);
+  }
+  return `<p class="note" style="margin:8px 0 2px">Perkiraan isi gelombang dengan urutan ini:</p><ul class="perkiraan">${baris.join('')}</ul>`;
+}
+function renderUrutProdi() {
+  const el = $('#d-prodi');
+  if (!el) return;
+  if (noKegiatan()) { el.innerHTML = ''; return; }
+  const urut = urutProdiKeg();
+  const lain = semua().some((p) => !G.kodeProdi(p.prodi));
+  el.innerHTML = `<p class="lbl">Urutan prodi untuk pembagian gelombang</p><div class="prodi-urut">` +
+    urut.map((k, i) => `<span class="prodi-item"><b>${i + 1}</b> ${esc(k)}<button type="button" data-geser="${esc(k)}" data-arah="-1" ${i === 0 ? 'disabled' : ''} aria-label="Naikkan ${esc(k)}">↑</button><button type="button" data-geser="${esc(k)}" data-arah="1" ${i === urut.length - 1 ? 'disabled' : ''} aria-label="Turunkan ${esc(k)}">↓</button></span>`).join('') +
+    `</div>${lain ? '<p class="note" style="margin:4px 0 0">Prodi lain menyusul setelah urutan ini.</p>' : ''}` +
+    `<div class="row" style="margin-top:6px"><button type="button" id="d-prodi-baku" ${meta().urutProdi ? '' : 'disabled'}>Kembalikan urutan baku</button><span class="note" id="d-prodi-msg" style="margin:0"></span></div>` +
+    perkiraanGelombang();
+}
+async function simpanUrutProdi(teks) {
+  $('#d-prodi-msg').textContent = 'Menyimpan…';
+  try {
+    await saveKegiatanPatch({ urutProdi: teks });
+    onData();
+    renderUrutProdi();
+    $('#d-prodi-msg').textContent = 'Urutan tersimpan. Tekan "Bagi nomor dada" untuk menerapkannya.';
+  } catch (e) { $('#d-prodi-msg').textContent = ''; showError(e); }
+}
+function geserProdi(kode, arah) {
+  const urut = urutProdiKeg();
+  const i = urut.indexOf(kode);
+  const j = i + arah;
+  if (i < 0 || j < 0 || j >= urut.length) return;
+  const baru = [...urut];
+  [baru[i], baru[j]] = [baru[j], baru[i]];
+  simpanUrutProdi(baru.join(','));
 }
 
 /* ---------- susun kelompok (gelombang + warna) ---------- */
@@ -1537,6 +1584,164 @@ function ringkasNomor(list) {
   });
   return [...rentang.map(([x, y]) => (x === y ? String(x) : `${x}–${y}`)), ...lain].join(', ');
 }
+/* ---------- input nilai dari foto formulir manual (dibaca Gemini lewat Apps Script) ----------
+   Foto dikecilkan di HP agar ringan dikirim lewat jaringan lapangan; hasil AI selalu diperiksa admin sebelum disimpan. */
+const FOTO_MAKS_SISI = 2000;
+const FOTO_KUALITAS = 0.85;
+const FOTO_TIMEOUT_MS = 150000;
+const FOTO_KOLOM = {
+  A: [['lariPutaran', 'Putaran', true], ['lariLebih', 'Lebih (m)', true]],
+  B: [['pushUp', 'Push up', true], ['sitUp', 'Sit up', true], ['shuttle', 'Shuttle (dtk)', false]],
+};
+const FOTO_POS = { A: ['A'], B: ['B1', 'B2', 'B3'] };
+const FOTO = { gambar: '', hasil: null };
+const fotoMsg = (t) => { $('#foto-msg').textContent = t; };
+function isiWarnaFoto() {
+  const war = $('#foto-warna');
+  if (!war || document.activeElement === war) return;
+  const gel = $('#foto-gel').value;
+  const cur = war.value;
+  const ada = G.WARNA_DADA.filter((w) => semua().some((p) => String(p.gelombang) === gel && p.warna === w));
+  war.innerHTML = ada.map((w) => `<option value="${esc(w)}">${esc(w)}</option>`).join('') || '<option value="">–</option>';
+  if (ada.includes(cur)) war.value = cur;
+}
+function isiPilihanFoto() {
+  const sel = $('#foto-gel');
+  if (!sel) return;
+  if (document.activeElement !== sel) {
+    const cur = sel.value;
+    const gels = uniq(semua().filter((p) => p.gelombang && p.warna).map((p) => String(p.gelombang)));
+    sel.innerHTML = gels.map((g) => `<option value="${esc(g)}">Gelombang ${esc(g)}</option>`).join('') || '<option value="">–</option>';
+    if (gels.includes(cur)) sel.value = cur;
+  }
+  isiWarnaFoto();
+}
+function kecilkanFoto(file) {
+  return new Promise((ok, gagal) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const skala = Math.min(1, FOTO_MAKS_SISI / Math.max(img.naturalWidth, img.naturalHeight));
+      const cv = document.createElement('canvas');
+      cv.width = Math.round(img.naturalWidth * skala);
+      cv.height = Math.round(img.naturalHeight * skala);
+      cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+      URL.revokeObjectURL(url);
+      ok(cv.toDataURL('image/jpeg', FOTO_KUALITAS));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); gagal(new Error('Foto tidak bisa dibuka. Coba foto ulang.')); };
+    img.src = url;
+  });
+}
+async function onFotoFile(e) {
+  const file = e.target.files && e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  if (!/^image\//.test(file.type)) { fotoMsg('Berkas bukan gambar.'); return; }
+  try {
+    FOTO.gambar = await kecilkanFoto(file);
+  } catch (err) { fotoMsg(err.message); return; }
+  FOTO.hasil = null;
+  const img = $('#foto-pratinjau');
+  img.src = FOTO.gambar;
+  img.hidden = false;
+  $('#foto-baca').disabled = false;
+  fotoMsg(`Foto siap (${Math.round((FOTO.gambar.length * 0.75) / 1024)} KB). Pastikan gelombang dan warna sesuai lembar, lalu tekan "Baca dengan AI".`);
+  renderHasilFoto();
+}
+function resetHasilFoto() { if (FOTO.hasil) { FOTO.hasil = null; renderHasilFoto(); fotoMsg('Pilihan diubah; baca ulang foto.'); } }
+async function bacaFotoAi() {
+  if (noKegiatan() || !FOTO.gambar) return;
+  const jenis = $('#foto-jenis').value;
+  const gelombang = $('#foto-gel').value;
+  const warna = $('#foto-warna').value;
+  if (!gelombang || !warna) { fotoMsg('Pilih gelombang dan warna lembar yang difoto.'); return; }
+  const btn = $('#foto-baca');
+  btn.disabled = true;
+  fotoMsg('AI sedang membaca foto… biasanya 10–60 detik, jangan tutup halaman.');
+  try {
+    const hasil = await Api.call('foto.baca', { pin: pin(), kegiatanId: S.kid, jenis, gelombang, warna, mime: 'image/jpeg', gambar: FOTO.gambar.split(',')[1] }, { timeoutMs: FOTO_TIMEOUT_MS });
+    FOTO.hasil = { ...hasil, gelombang, warna };
+    await loadTugas(true);
+    fotoMsg(`${hasil.baris.length} baris terbaca. Periksa angka di bawah (bandingkan dengan foto), lalu simpan.`);
+  } catch (err) {
+    if (err && err.code === 'auth') showError(err);
+    fotoMsg((err && err.message) || 'Gagal membaca foto.');
+  }
+  btn.disabled = false;
+  renderHasilFoto();
+}
+/** Id testor yang memegang pos itu untuk warna kelompok; kosong bila tidak tunggal. */
+function testorIdKelompok(pos, warna) {
+  const per = S.tugas.filter((t) => t.pos === pos && (t.warna || '').split(',').map((x) => x.trim()).includes(warna));
+  if (per.length) return per.length === 1 ? per[0].id : '';
+  const umum = S.tugas.filter((t) => t.pos === pos && !t.warna);
+  return umum.length === 1 ? umum[0].id : '';
+}
+function renderHasilFoto() {
+  const el = $('#foto-hasil');
+  const h = FOTO.hasil;
+  if (!h) { el.innerHTML = ''; return; }
+  const kolom = FOTO_KOLOM[h.jenis];
+  const baris = h.baris.map((r) => {
+    const p = effective(r.pesertaId) || {};
+    const isi = kolom.some(([f]) => r.nilai[f] !== undefined);
+    const beda = kolom.some(([f]) => r.nilai[f] !== undefined && r.nilai[f] !== p[f]);
+    const centang = isi && beda && r.yakin !== 'rendah' && !r.salah.length;
+    const sel = kolom.map(([f, label, bulat]) => `<td class="${r.salah.includes(f) ? 'salah' : ''}"><input data-f="${f}" inputmode="${bulat ? 'numeric' : 'decimal'}" value="${esc(r.nilai[f] ?? '')}" aria-label="${esc(label)} nomor ${esc(r.noDada)}"><small>sistem: ${esc(p[f] ?? '–')}</small></td>`).join('');
+    return `<tr data-id="${esc(r.pesertaId)}"><td><input type="checkbox" data-pilih ${centang ? 'checked' : ''} aria-label="Simpan nomor ${esc(r.noDada)}"></td><td>${bib(p.noDada ? p : { warna: h.warna, noDada: r.noDada })}</td>` +
+      `<td class="name">${esc(r.nama)}${r.keterangan ? `<br><small>Ket: ${esc(r.keterangan)}</small>` : ''}</td>${sel}<td><span class="yakin yakin-${esc(r.yakin)}">${esc(r.yakin)}</span></td></tr>`;
+  }).join('');
+  const testor = FOTO_POS[h.jenis].map((pos) => { const t = S.tugas.find((x) => x.id === testorIdKelompok(pos, h.warna)); return t ? `${POS[pos].label}: ${esc(t.nama)}` : ''; }).filter(Boolean).join(' · ');
+  const peringatan = [
+    h.hilang.length ? `Tidak terbaca di foto: nomor ${h.hilang.map((x) => esc(x.noDada)).join(', ')}.` : '',
+    h.asing.length ? `Nomor di foto yang bukan anggota kelompok ini: ${h.asing.map(esc).join(', ')} (diabaikan).` : '',
+    h.baris.some((r) => r.salah.length) ? 'Kotak merah = angka di luar batas wajar, perbaiki atau kosongkan.' : '',
+    h.catatan ? `Catatan AI: ${esc(h.catatan)}` : '',
+  ].filter(Boolean).map((t) => `<li>${t}</li>`).join('');
+  el.innerHTML = `<p class="lbl">Hasil baca formulir ${esc(h.jenis)} · Gelombang ${esc(h.gelombang)} · ${esc(h.warna)}</p>` +
+    (peringatan ? `<ul class="foto-peringatan">${peringatan}</ul>` : '') +
+    `<div class="tbl-wrap"><table class="foto-tabel"><thead><tr><th>Simpan</th><th>Dada</th><th>Nama</th>${kolom.map(([, label]) => `<th>${esc(label)}</th>`).join('')}<th>Keyakinan</th></tr></thead><tbody>${baris}</tbody></table></div>` +
+    `<p class="note" style="margin:6px 0">Baris berkeyakinan rendah tidak dicentang otomatis. Nilai yang disimpan menimpa nilai di sistem${testor ? `; kolom seleksior memakai ${testor}` : ''}.</p>` +
+    `<div class="row"><button type="button" class="primary" id="foto-simpan">Simpan yang dicentang</button><button type="button" id="foto-batal">Batal</button></div>`;
+}
+async function simpanHasilFoto() {
+  const h = FOTO.hasil;
+  if (!h) return;
+  const kolom = FOTO_KOLOM[h.jenis];
+  const updates = [];
+  const salah = [];
+  $$('#foto-hasil tr[data-id]').forEach((tr) => {
+    if (!tr.querySelector('[data-pilih]').checked) return;
+    const patch = {};
+    kolom.forEach(([f, label, bulat]) => {
+      const r = parseNum(tr.querySelector(`[data-f="${f}"]`).value, bulat);
+      if (!r.ok) salah.push(`${label} (${tr.querySelector('.name').firstChild.textContent})`);
+      else if (r.v !== null) patch[f] = r.v;
+    });
+    if (Object.keys(patch).length) updates.push({ id: tr.dataset.id, patch });
+  });
+  if (salah.length) { fotoMsg(`Angka tidak valid: ${salah.join(', ')}.`); return; }
+  if (!updates.length) { fotoMsg('Belum ada baris dicentang yang berisi nilai.'); return; }
+  const oleh = {};
+  FOTO_POS[h.jenis].forEach((pos) => { const id = testorIdKelompok(pos, h.warna); if (id) oleh[pos] = id; });
+  const btn = $('#foto-simpan');
+  btn.disabled = true;
+  fotoMsg('Menyimpan…');
+  try {
+    const res = await Api.call('peserta.updateMany', { pin: pin(), kegiatanId: S.kid, sumber: 'foto', oleh, updates });
+    res.forEach((r) => S.peserta.set(r.peserta.id, r.peserta));
+    FOTO.hasil = null;
+    fotoMsg(`${res.length} peserta tersimpan dari foto gelombang ${h.gelombang} ${h.warna}.`);
+    renderHasilFoto();
+    onData();
+  } catch (err) {
+    btn.disabled = false;
+    fotoMsg((err && err.message) || 'Gagal menyimpan.');
+    if (err && err.code === 'auth') showError(err);
+  }
+}
+
 /* Urutan kolom mengikuti lembar crosscheck panitia. */
 const URUT_WARNA_CROSSCHECK = ['Merah', 'Kuning', 'Abu-abu', 'Hijau Muda', 'Hijau Tua'];
 const CSS_CROSSCHECK = `@page{size:A4;margin:12mm 14mm}
@@ -1567,6 +1772,7 @@ function cetakPlotting() {
 /* ---------- dashboard admin ---------- */
 function renderDashboard() {
   isiPilihanTensi();
+  isiPilihanFoto();
   if (noKegiatan()) { $('#dash-stat').innerHTML = emptyState(); return; }
   const m = meta();
   const ps = semua();
@@ -1905,6 +2111,23 @@ function bindUi() {
   $('#dash-cetak').addEventListener('click', cetakPlotting);
   $$('button[data-formulir]').forEach((b) => b.addEventListener('click', () => cetakFormulir(b.dataset.formulir)));
   $('#tensi-cetak').addEventListener('click', cetakTensi);
+  $('#foto-kamera').addEventListener('click', () => $('#foto-file-kamera').click());
+  $('#foto-galeri').addEventListener('click', () => $('#foto-file-galeri').click());
+  ['#foto-file-kamera', '#foto-file-galeri'].forEach((id) => $(id).addEventListener('change', onFotoFile));
+  $('#foto-baca').addEventListener('click', bacaFotoAi);
+  $('#foto-jenis').addEventListener('change', resetHasilFoto);
+  $('#foto-gel').addEventListener('change', () => { isiWarnaFoto(); resetHasilFoto(); });
+  $('#foto-warna').addEventListener('change', resetHasilFoto);
+  $('#foto-hasil').addEventListener('click', (e) => {
+    if (e.target.closest('#foto-simpan')) simpanHasilFoto();
+    else if (e.target.closest('#foto-batal')) { FOTO.hasil = null; renderHasilFoto(); fotoMsg('Hasil dibatalkan, tidak ada yang disimpan.'); }
+  });
+  $('#d-prodi').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-geser]');
+    if (b) geserProdi(b.dataset.geser, Number(b.dataset.arah));
+    else if (e.target.closest('#d-prodi-baku')) simpanUrutProdi('');
+  });
+  $('#d-urut').addEventListener('change', renderUrutProdi);
   $('#cards-ttd').addEventListener('click', (e) => { const b = e.target.closest('button[data-ttdp]'); if (b) bukaTtdPeserta(b.closest('[data-id]').dataset.id); });
   $('#tp-clear').addEventListener('click', () => S.padPeserta.reset());
   $('#tp-save').addEventListener('click', simpanTtdPeserta);

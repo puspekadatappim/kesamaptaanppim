@@ -335,16 +335,23 @@
     return PRODI_URUT.find((k) => k === singkatan) || '';
   }
 
-  /** Pembanding prodi: urutan baku dulu, prodi lain sesudahnya menurut abjad. */
-  function bandingProdi(a, b) {
-    const rank = (p) => { const i = PRODI_URUT.indexOf(kodeProdi(p)); return i < 0 ? PRODI_URUT.length : i; };
+  /** Urutan prodi kegiatan dari teks "TEP,TBJP,..."; prodi baku yang tidak disebut menyusul di belakang. */
+  function urutanProdi(teks) {
+    const pilih = String(teks || '').toUpperCase().split(',').map((x) => x.trim()).filter(Boolean);
+    return [...new Set([...pilih, ...PRODI_URUT])];
+  }
+
+  /** Pembanding prodi: menurut urutan (bawaan PRODI_URUT), prodi lain sesudahnya menurut abjad. */
+  function bandingProdi(a, b, urut) {
+    const daftar = Array.isArray(urut) && urut.length ? urut : PRODI_URUT;
+    const rank = (p) => { const i = daftar.indexOf(kodeProdi(p)); return i < 0 ? daftar.length : i; };
     return rank(a) - rank(b) || String(a || '').localeCompare(String(b || ''), 'id');
   }
 
   const api = Object.freeze({
     LARI_PUTARAN_M, BATAS_LULUS_NKA, BATAS_MATERI, HURUF, PUSH, SIT, LARI_TARUNA, LARI_TARUNI, WARNA_DADA, PER_GELOMBANG, PRODI_URUT,
     jarakLari, nilaiLari, nilaiPushUp, nilaiSitUp, nilaiShuttle, batasShuttle, konversi, hitung, tabelNorma, round2,
-    aturDada, aturDadaStok, duplikatDada, nomorGandaGelombang, kapasitasRompi, kodeProdi, bandingProdi,
+    aturDada, aturDadaStok, duplikatDada, nomorGandaGelombang, kapasitasRompi, kodeProdi, bandingProdi, urutanProdi,
   });
 
   if (typeof module === 'object' && module.exports) module.exports = api;
