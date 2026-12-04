@@ -139,15 +139,16 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
   await cetak.screenshot({ path: process.argv[2] + '/e2e-crosscheck.png', fullPage: true });
   await cetak.close();
   {
-    // Foto formulir B gelombang 2 Kuning dibaca "AI" (Gemini dimock di Apps Script), diperiksa, lalu disimpan.
-    g.props.set('GEMINI_API_KEY', 'kunci-uji');
+    // Foto formulir B gelombang 2 Kuning dibaca "AI" (Cloudflare Workers AI dimock di Apps Script), diperiksa, lalu disimpan.
+    g.props.set('CF_ACCOUNT_ID', 'c'.repeat(32));
+    g.props.set('CF_API_TOKEN', 'token-uji');
     g.net.handler = (url, opts) => {
-      const teks = JSON.parse(opts.payload).contents[0].parts[0].text;
+      const teks = JSON.parse(opts.payload).messages[0].content[0].text;
       const nomor = teks.match(/seharusnya: ([^.]*)\./)[1].split(', ');
       const baris = nomor.map((no, i) => (i === 1 ? { noDada: no, pushUp: 30, sitUp: 40, shuttle: 19.5, yakin: 'rendah' }
         : i === 2 ? { noDada: no, pushUp: 500, sitUp: 41, shuttle: 18, yakin: 'tinggi' }
           : { noDada: no, pushUp: 40 + i, sitUp: 45, shuttle: 17.2, yakin: 'tinggi', keterangan: i === 0 ? 'ok' : '' }));
-      return { code: 200, body: { candidates: [{ content: { parts: [{ text: JSON.stringify({ baris: [...baris, { noDada: '99', pushUp: 1, yakin: 'tinggi' }] }) }] } }] } };
+      return { code: 200, body: { success: true, errors: [], result: { choices: [{ message: { role: 'assistant', content: JSON.stringify({ baris: [...baris, { noDada: '99', pushUp: 1, yakin: 'tinggi' }] }) } }] } } };
     };
     await pg.selectOption('#foto-jenis', 'B');
     await pg.selectOption('#foto-gel', '2');
@@ -375,7 +376,10 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
   await pg.evaluate(() => { location.hash = 'lembar'; });
   await pg.click('#lb-gerbang button[data-selesai="1"]');
   await pg.click('#lb-gerbang button[data-selesai="1"]');
-  await pg.waitForSelector('.sheet');
+  await pg.waitForSelector('.sheet').catch(async (e) => {
+    console.log('DIAGNOSA selesai:', (await pg.textContent('#lb-gerbang')).replace(/\s+/g, ' ').slice(0, 300), '| banner:', await pg.textContent('#banner'), '| errs:', JSON.stringify(errs).slice(0, 300));
+    throw e;
+  });
   console.log('setelah selesai:', await pg.textContent('#lb-gerbang h3'), '|', await pg.locator('.sheet').count(), 'lembar');
   await pg.waitForFunction(() => document.querySelectorAll('.sheet')[0].querySelectorAll('.ttdimg').length >= 4, null, { timeout: 8000 });
   console.log('lembar peserta 1 dengan TTD peserta, jumlah gambar TTD:', await pg.locator('.sheet').first().locator('.ttdimg').count());

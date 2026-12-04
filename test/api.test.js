@@ -503,3 +503,44 @@ test('urutan prodi per kegiatan disimpan dan dibersihkan', () => {
   const k = admin('kegiatan.save', { kegiatan: { id: keg.id, urutProdi: 'tep, TBJP,TEP,<x>,mtp' } }).data;
   assert.equal(k.urutProdi, 'TEP,TBJP,MTP');
 });
+
+test('foto.baca lewat Cloudflare Workers AI: dipilih otomatis bila token ada, gambar dikirim sebagai data URI', () => {
+  const { g, add, foto } = siapFoto();
+  const akun = 'a'.repeat(32);
+  g.props.set('CF_ACCOUNT_ID', akun);
+  g.props.set('CF_API_TOKEN', 'token-cf-rahasia');
+  g.net.handler = () => ({ code: 200, body: { success: true, errors: [], result: { choices: [{ message: { role: 'assistant', content: '```json\n' + JSON.stringify({ baris: [{ noDada: '1', putaran: 6, lebih: 30, yakin: 'sedang' }] }) + '\n```' } }] } } });
+  const r = foto();
+  assert.equal(r.ok, true, r.error);
+  assert.deepEqual(r.data.baris[0].nilai, { lariPutaran: 6, lariLebih: 30 });
+  assert.equal(r.data.baris[0].pesertaId, add[0].id);
+  const call = g.net.calls[0];
+  assert.equal(call.url, `https://api.cloudflare.com/client/v4/accounts/${akun}/ai/run/@cf/google/gemma-4-26b-a4b-it`);
+  assert.equal(call.opts.headers.Authorization, 'Bearer token-cf-rahasia');
+  const kirim = JSON.parse(call.opts.payload);
+  assert.equal(kirim.messages[0].content[1].image_url.url, 'data:image/jpeg;base64,QUJD');
+  assert.equal(kirim.response_format.type, 'json_schema');
+  assert.deepEqual(kirim.response_format.json_schema.schema.properties.baris.items.properties.putaran, { type: ['integer', 'null'] });
+  assert.equal(JSON.stringify(r).includes('token-cf-rahasia'), false);
+});
+
+test('foto.baca Cloudflare: kuota habis, model berbayar, token salah, dan pengaturan belum lengkap', () => {
+  const { g, foto } = siapFoto();
+  g.props.set('CF_API_TOKEN', 't');
+  assert.equal(foto().code, 'setup', 'CF_ACCOUNT_ID wajib');
+  g.props.set('CF_ACCOUNT_ID', 'b'.repeat(32));
+  g.net.handler = () => ({ code: 429, body: { success: false, errors: [{ code: 3036, message: 'used up your daily free allocation' }] } });
+  const kuota = foto();
+  assert.equal(kuota.code, 'busy');
+  assert.match(kuota.error, /07\.00 WIB/);
+  g.props.set('CF_MODEL', '@cf/moonshotai/kimi-k2.6');
+  g.net.handler = () => ({ code: 403, body: { success: false, errors: [{ code: 5035, message: 'requires Workers Paid' }] } });
+  assert.match(foto().error, /berbayar/);
+  assert.match(g.net.calls.at(-1).url, /ai\/run\/@cf\/moonshotai\/kimi-k2\.6$/);
+  g.net.handler = () => ({ code: 401, body: { success: false, errors: [{ code: 10000, message: 'Authentication error' }] } });
+  assert.match(foto().error, /CF_API_TOKEN/);
+  g.props.set('AI_PENYEDIA', 'gemini');
+  assert.equal(foto().code, 'setup', 'AI_PENYEDIA=gemini memaksa Gemini walau token Cloudflare ada');
+  g.props.set('AI_PENYEDIA', 'lain');
+  assert.match(foto().error, /AI_PENYEDIA/);
+});

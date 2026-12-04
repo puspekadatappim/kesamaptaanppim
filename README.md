@@ -34,13 +34,21 @@ Data pribadi taruna **tidak** disimpan di repo ini; semuanya ada di Google Sheet
    Salin **URL aplikasi web** (berakhiran `/exec`).
 
 ### 1b. Baca foto formulir manual dengan AI (opsional)
-1. Buat kunci API Gemini di [Google AI Studio](https://aistudio.google.com/apikey). Sebaiknya pakai proyek yang **billing-nya aktif** (tingkat berbayar):
-   pada tingkat gratis, Google dapat memakai isi permintaan (termasuk foto lembar berisi nama taruna) untuk meningkatkan layanannya.
-2. Di editor Apps Script: **Setelan proyek → Properti skrip → Tambahkan properti**: `GEMINI_API_KEY` = kunci tadi.
-   Opsional `GEMINI_MODEL` (bawaan `gemini-flash-latest`) bila ingin model tertentu.
-   Kunci hanya tersimpan di Apps Script dan tidak pernah dikirim ke browser atau repo ini.
-3. Pilih fungsi **`cekGemini`** → **Jalankan** → izinkan akses *terhubung ke layanan eksternal*. Log harus menunjukkan `HTTP 200`.
-4. Terapkan versi baru deployment (lihat *Memperbarui*).
+Pilih salah satu penyedia; kunci hanya disimpan di **Setelan proyek → Properti skrip** Apps Script, tidak pernah dikirim ke browser atau repo ini.
+
+**Cloudflare Workers AI (gratis, disarankan)**: kuota 10.000 neuron per hari (cukup untuk ratusan foto), direset pukul 07.00 WIB;
+Cloudflare tidak menyimpan foto dan tidak memakainya untuk melatih AI.
+1. Daftar akun gratis di [dash.cloudflare.com](https://dash.cloudflare.com/sign-up/workers-and-pages) (tidak perlu kartu kredit).
+2. Buka **AI → Workers AI → Use REST API**: pilih **Create a Workers AI API Token**, salin tokennya; salin juga **Account ID**.
+3. Isi Properti skrip `CF_ACCOUNT_ID` dan `CF_API_TOKEN`. Opsional `CF_MODEL` (bawaan `@cf/google/gemma-4-26b-a4b-it`;
+   alternatif gratis `@cf/meta/llama-4-scout-17b-16e-instruct`).
+
+**Gemini (berbayar)**: isi `GEMINI_API_KEY` dari [Google AI Studio](https://aistudio.google.com/apikey), opsional `GEMINI_MODEL`
+(bawaan `gemini-flash-latest`). Pada tingkat gratis Gemini, Google dapat memakai isi permintaan untuk meningkatkan layanannya.
+
+Bila keduanya terisi, Cloudflare yang dipakai; paksa salah satu dengan `AI_PENYEDIA` = `cloudflare` atau `gemini`.
+Setelah mengisi kunci, pilih fungsi **`cekAI`** → **Jalankan** → izinkan akses *terhubung ke layanan eksternal*; log harus menunjukkan `HTTP 200`.
+Lalu terapkan versi baru deployment (lihat *Memperbarui*).
 
 ### 2. GitHub Pages
 1. Isi `API_URL` di [`config.js`](config.js) dengan URL `/exec` tadi, lalu commit.
