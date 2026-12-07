@@ -187,7 +187,7 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
     await kartu.locator('tr[data-id]').first().waitFor();
     const nBaris = await kartu.locator('tr[data-id]').count();
     const nCentang = await kartu.locator('[data-pilih]:checked').count();
-    console.log('foto otomatis: dikirim', g.net.calls.length, 'kali |', (await kartu.locator('.fk-st').textContent()).trim(), '|', nBaris, 'baris |', nCentang, 'dicentang |', (await kartu.locator('.foto-peringatan').textContent()).replace(/\s+/g, ' ').trim());
+    console.log('foto otomatis: dikirim', g.net.calls.length, 'kali |', (await kartu.locator('.fk-st').textContent()).trim(), '|', (await kartu.locator('.fk-ai').textContent()).trim(), '|', nBaris, 'baris |', nCentang, 'dicentang |', (await kartu.locator('.foto-peringatan').textContent()).replace(/\s+/g, ' ').trim());
     if (nCentang !== nBaris - 2) throw new Error('baris ragu/salah tidak boleh dicentang otomatis');
     if (/seharusnya|Nama Uji|Achmad/.test(promptFoto[0])) throw new Error('prompt otomatis tidak boleh memuat daftar nomor/nama');
     const pilih = pg.locator('#foto-hasil .foto-kartu.st-pilih', { hasText: 'scan.pdf' });

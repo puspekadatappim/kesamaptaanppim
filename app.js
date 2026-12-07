@@ -1844,9 +1844,9 @@ function renderKartu(it) {
   const d = (h && h.deteksi) || {};
   el.className = `foto-kartu st-${it.status}`;
   const kelompok = it.status === 'ok' ? ` · Formulir ${esc(h.jenis)} · Gel. ${esc(h.gelombang)} · ${esc(h.warna)}` : '';
-  const olehAi = h && h.ai && it.status !== 'gagal' ? ` · dibaca ${esc(h.ai)}${h.cadangan ? ' (cadangan)' : ''}` : '';
+  const olehAi = h && h.ai && it.status !== 'gagal' ? `<span class="fk-ai${h.cadangan ? ' cadangan' : ''}">AI: ${esc(h.ai)}${h.cadangan ? ' · cadangan' : ''}</span>` : '';
   const thumb = it.gambar ? `<img class="fk-thumb" src="${esc(it.gambar)}" alt="Gambar ${esc(it.label)}, ketuk untuk memperbesar" data-zoom>` : '';
-  const kepala = `<div class="fk-head">${thumb}<div class="fk-judul"><b>${esc(it.label)}</b><span class="fk-st">${esc(FOTO_STATUS[it.status])}${kelompok}${olehAi}</span></div>` +
+  const kepala = `<div class="fk-head">${thumb}<div class="fk-judul"><b>${esc(it.label)}</b><span class="fk-st">${esc(FOTO_STATUS[it.status])}${kelompok}</span>${olehAi}</div>` +
     (it.status === 'baca' ? '' : `<button type="button" class="fk-x" data-aksi="hapus" aria-label="Buang ${esc(it.label)}">×</button>`) + '</div>';
   const kurangJelas = Boolean(h && h.kualitas === 'kurang');
   const mutu = [kurangJelas && `Menurut AI gambar kurang jelas${h.masalah ? `: ${h.masalah}` : ''}.`, it.mutu].filter(Boolean);
@@ -1885,7 +1885,7 @@ async function cocokkanUlang(it, el) {
   try {
     const mentah = (it.hasil && it.hasil.mentah) || [];
     const h0 = it.hasil || {};
-    terimaHasil(it, await Api.call('foto.cocokkan', { pin: pin(), kegiatanId: S.kid, ...k, mentah, catatan: h0.catatan || '', kualitas: h0.kualitas || '', masalah: h0.masalah || '' }));
+    terimaHasil(it, { ...(await Api.call('foto.cocokkan', { pin: pin(), kegiatanId: S.kid, ...k, mentah, catatan: h0.catatan || '', kualitas: h0.kualitas || '', masalah: h0.masalah || '' })), ai: h0.ai, cadangan: h0.cadangan });
     renderKartu(it);
     renderFotoBar();
     fotoMsg(it.status === 'ok' ? `${it.label}: dicocokkan ke gelombang ${it.hasil.gelombang} ${it.hasil.warna}.` : it.pesan);

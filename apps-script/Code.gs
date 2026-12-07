@@ -866,6 +866,8 @@ function aturanFoto_(jenis) {
     'Cara testor mengisi: tiap putaran selesai (600 m) diberi satu huruf X di kotak PUTARAN, dari kiri. Setelah X terakhir testor menarik SATU garis horizontal ' +
     'melewati kotak yang tersisa sampai ke kolom KELEBIHAN JARAK, lalu menulis angka meter di ujung garis.\n' +
     'jumlahX = banyaknya huruf X di baris itu (biasanya 2 sampai 5). Itu BUKAN banyaknya kotak: kotak yang hanya dilewati garis atau kosong tidak dihitung. ' +
+    'X TERAKHIR yang menjadi pangkal garis (garis menyambung dari X itu) TETAP dihitung. Contoh: "X X X X———325" = jumlahX 4; "X X X———320" = jumlahX 3. ' +
+    'Cara menghitung: tunjuk tiap X dari kiri satu per satu (1, 2, 3, …) sampai titik garis horizontal dimulai. ' +
     'X kadang besar, miring, atau bersambung dengan X baris atas/bawah sehingga tampak seperti jaring; hitung X milik baris itu saja.\n' +
     'kelebihanJarak = angka tulisan tangan di kolom KELEBIHAN JARAK (di ujung kanan garis), mis. "325", "485", "320". Kolom ini terisi di hampir setiap baris peserta yang berlari: ' +
     'salin digitnya walau ragu (beri yakin "rendah"); "" hanya bila kolom benar-benar kosong. Angka 4 sering mirip y atau Ч, 5 mirip S, 0 mirip o; tulis sebagai digit. ' +
