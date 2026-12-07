@@ -452,7 +452,7 @@ test('foto.baca: hasil AI dicocokkan dengan nomor dada, nilai di luar batas dita
   jawab({ baris: [{ noDada: '01', putaran: 5, lebih: 120, yakin: 'tinggi' }, { noDada: '2', putaran: 99, lebih: null, yakin: 'rendah', keterangan: 'sakit' }, { noDada: '77', putaran: 4, yakin: 'sedang' }] });
   const r = foto();
   assert.equal(r.ok, true, r.error);
-  assert.deepEqual(r.data.baris[0], { pesertaId: add[0].id, noDada: '1', nama: 'ACHMAD', nilai: { lariPutaran: 5, lariLebih: 120 }, salah: [], ragu: [], keterangan: '', yakin: 'tinggi' });
+  assert.deepEqual(r.data.baris[0], { pesertaId: add[0].id, noDada: '1', nama: 'ACHMAD', nilai: { lariPutaran: 5, lariLebih: 120 }, salah: [], ragu: [], lebihTeks: '', keterangan: '', yakin: 'tinggi' });
   assert.deepEqual(r.data.baris[1].nilai, {});
   assert.deepEqual(r.data.baris[1].salah, ['lariPutaran']);
   assert.deepEqual(r.data.asing, ['77']);
@@ -557,6 +557,62 @@ test('foto.baca B: angka di luar kisaran wajar jadi ragu, kualitas gambar kurang
   const ulang = admin('foto.cocokkan', { kegiatanId: keg.id, jenis: 'B', gelombang: '1', warna: 'Merah', mentah: r.data.mentah, kualitas: r.data.kualitas, masalah: r.data.masalah }).data;
   assert.equal(ulang.kualitas, 'kurang');
   assert.deepEqual(ulang.baris[0].ragu, ['pushUp']);
+});
+
+test('foto.baca A: kelebihan jarak berupa pecahan putaran diubah ke meter, tulisan tak terbaca jadi ragu', () => {
+  const { g, foto, jawab } = siapFoto();
+  g.props.set('GEMINI_API_KEY', 'k');
+  jawab({ kualitas: 'jelas', baris: [
+    { noDada: '1', kotak: ['X', 'X', 'X', 'X', 'X', '-'], lebih: '½ ptrn', yakin: 'tinggi' },
+    { noDada: '2', kotak: ['X', 'X', 'X', 'X', '-', '-'], lebih: 'ok', yakin: 'tinggi' },
+  ] });
+  const r = foto().data;
+  assert.deepEqual(r.baris[0].nilai, { lariPutaran: 5, lariLebih: 300 });
+  assert.equal(r.baris[0].lebihTeks, '½ ptrn');
+  assert.deepEqual(r.baris[1].nilai, { lariPutaran: 4 });
+  assert.deepEqual(r.baris[1].ragu, ['lariLebih'], 'ada tulisan di kolom kelebihan jarak tapi tak terbaca angka');
+  assert.equal(r.baris[1].yakin, 'rendah');
+  jawab({ kualitas: 'jelas', baris: [{ noDada: '1', kotak: ['X', 'X', 'X'], lebih: '1/4', yakin: 'sedang' }] });
+  assert.equal(foto().data.baris[0].nilai.lariLebih, 150);
+});
+
+test('foto.baca: jawaban AI terpotong diselamatkan sampai baris utuh terakhir', () => {
+  const { g, foto } = siapFoto();
+  g.props.set('GEMINI_API_KEY', 'k');
+  const utuh = JSON.stringify({ kualitas: 'jelas', baris: [{ noDada: '1', kotak: ['X', 'X'], lebih: '10 "m"', yakin: 'tinggi' }, { noDada: '2', kotak: ['X'], yakin: 'tinggi' }] });
+  const potong = 'Berikut hasilnya:\n```json\n' + utuh.slice(0, utuh.indexOf('{"noDada":"2"') + 20);
+  g.net.handler = () => ({ code: 200, body: { candidates: [{ content: { parts: [{ text: potong }] } }] } });
+  const r = foto();
+  assert.equal(r.ok, true, r.error);
+  assert.equal(r.data.baris.length, 1);
+  assert.deepEqual(r.data.baris[0].nilai, { lariPutaran: 2, lariLebih: 10 });
+  assert.match(r.data.catatan, /terpotong/);
+  assert.deepEqual(r.data.hilang.map((x) => x.noDada), ['2']);
+});
+
+test('foto.baca: gangguan jaringan dicoba ulang sekali, pesan galat tidak memuat URL/Account ID', () => {
+  const { g, foto } = siapFoto();
+  const akun = 'd'.repeat(32);
+  g.props.set('CF_ACCOUNT_ID', akun);
+  g.props.set('CF_API_TOKEN', 't');
+  let n = 0;
+  g.net.handler = () => {
+    n += 1;
+    if (n === 1) throw new Error('Address unavailable: https://api.cloudflare.com/client/v4/accounts/' + akun + '/ai/run/x');
+    return { code: 200, body: { success: true, result: { choices: [{ message: { content: JSON.stringify({ kualitas: 'jelas', baris: [{ noDada: '1', kotak: ['X'], yakin: 'tinggi' }] }) } }] } } };
+  };
+  const r = foto();
+  assert.equal(r.ok, true, r.error);
+  assert.equal(n, 2);
+  g.net.handler = () => { throw new Error('Address unavailable: https://api.cloudflare.com/client/v4/accounts/' + akun + '/ai/run/x'); };
+  const gagal = foto();
+  assert.equal(gagal.code, 'ai');
+  assert.match(gagal.error, /Baca ulang/);
+  assert.equal(gagal.error.includes(akun), false);
+  g.net.handler = () => ({ code: 502, body: {} });
+  const sebelum = g.net.calls.length;
+  assert.equal(foto().code, 'ai');
+  assert.equal(g.net.calls.length - sebelum, 2, '5xx dicoba ulang sekali');
 });
 
 test('simpan dari foto: log ditandai dan oleh diisi testor kelompok yang valid', () => {

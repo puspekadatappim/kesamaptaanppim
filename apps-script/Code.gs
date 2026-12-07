@@ -635,7 +635,9 @@ function aksesFoto_(kegiatanId, oleh) {
    Foto tidak disimpan di server. */
 const GEMINI_MODEL_BAWAAN = 'gemini-flash-latest';
 const CF_MODEL_BAWAAN = '@cf/google/gemma-4-26b-a4b-it';
-const CF_MAKS_TOKEN_KELUAR = 4096;
+const CF_MAKS_TOKEN_KELUAR = 12000; // cukup untuk ±40 baris berikut salinan kotak; jawaban terpotong tidak bisa dibaca
+const AI_COBA = 2; // gangguan jaringan sesaat (mis. "Address unavailable") dicoba ulang sekali
+const AI_JEDA_MS = 2000;
 const FOTO_MAKS_BASE64 = 7000000; // ±5 MB gambar
 const FOTO_MAKS_PER_10MIN = 40;
 const FOTO_MAKS_BARIS = 40;
@@ -675,7 +677,8 @@ function bacaFoto_(req) {
     gelombang: pilih.gelombang || gelFoto_(kepala.gelombang),
     warna: pilih.warna || warnaFoto_(kepala.warna),
   };
-  return hasilKelompok_(req.kegiatanId, det, mentahFoto_(hasil), String((hasil && hasil.catatan) || ''), mutuFoto_(hasil));
+  const catatan = (hasil && hasil._terpotong ? 'Jawaban AI terpotong; baris di bagian bawah lembar mungkin belum terbaca. ' : '') + String((hasil && hasil.catatan) || '');
+  return hasilKelompok_(req.kegiatanId, det, mentahFoto_(hasil), catatan, mutuFoto_(hasil));
 }
 
 /** Penilaian AI atas kejelasan gambar: { kualitas: 'jelas'|'kurang', masalah }. */
@@ -717,6 +720,20 @@ function angkaFoto_(v) {
   return m ? Number(m[0]) : null;
 }
 
+/** Kelebihan jarak dari tulisan testor: "150", "150 m", atau pecahan putaran ("1/2", "½ ptrn") = bagian dari 600 m. */
+const FOTO_PECAHAN = { '½': [1, 2], '¼': [1, 4], '¾': [3, 4], '⅓': [1, 3], '⅔': [2, 3] };
+function lebihFoto_(v) {
+  if (v === null || v === undefined || v === '') return null;
+  if (typeof v === 'number') return isFinite(v) ? v : null;
+  const t = String(v).trim();
+  const simbol = Object.keys(FOTO_PECAHAN).filter((k) => t.indexOf(k) >= 0)[0];
+  const pecahan = simbol ? FOTO_PECAHAN[simbol] : (t.match(/(\d+)\s*\/\s*(\d+)/) || []).slice(1).map(Number);
+  if (pecahan.length === 2 && pecahan[1] >= 2 && pecahan[1] <= 10 && pecahan[0] < pecahan[1]) {
+    return Math.round((600 * pecahan[0]) / pecahan[1]);
+  }
+  return angkaFoto_(t);
+}
+
 /** Baris mentah hasil AI yang sudah dibersihkan, agar bisa dicocokkan ulang tanpa memanggil AI lagi.
     Putaran dihitung sendiri dari salinan 6 kotak (lebih andal daripada AI menghitung); bila berbeda dengan
     angka putaran dari AI, baris ditandai selisih. */
@@ -727,7 +744,8 @@ function mentahFoto_(hasil) {
     .filter((r) => r && typeof r === 'object')
     .map((r) => {
       const o = { noDada: String(r.noDada === null || r.noDada === undefined ? '' : r.noDada).trim().slice(0, 10) };
-      FOTO_ANGKA.forEach((k) => { o[k] = angkaFoto_(r[k]); });
+      FOTO_ANGKA.forEach((k) => { o[k] = k === 'lebih' ? lebihFoto_(r[k]) : angkaFoto_(r[k]); });
+      o.lebihTeks = String(r.lebihTeks || (typeof r.lebih === 'string' ? r.lebih : '')).trim().slice(0, 20);
       o.selisih = r.selisih === true;
       if (Array.isArray(r.kotak) && r.kotak.length) {
         const kotak = r.kotak.slice(0, FOTO_KOTAK_PUTARAN).map(tanda);
@@ -801,7 +819,8 @@ function aturanFoto_(jenis) {
   const a = 'FORMULIR A (lari 12 menit). Kolom dari kiri: NO DADA | NAMA TARUNA | JENIS KELAMIN (L/P, abaikan) | PUTARAN (6 kotak kecil) | KELEBIHAN JARAK | KETERANGAN | TTD.\n' +
     'PENTING: satu tanda silang (X) di satu kotak PUTARAN = peserta sudah menyelesaikan 1 putaran (600 m). Setrip (-) atau kotak kosong = bukan putaran.\n' +
     'kotak = isi 6 kotak PUTARAN dari kiri ke kanan, satu item per kotak: "X" (juga untuk centang/garis miring/coretan), "-" untuk setrip, "" bila kosong. putaran = jumlah "X".\n' +
-    'lebih = tulisan di kolom KELEBIHAN JARAK (meter, biasanya 0-599), salin persis seperti tertulis; kosong = "". Jangan tertukar dengan kolom KETERANGAN.';
+    'lebih = tulisan di kolom KELEBIHAN JARAK, salin persis seperti tertulis: angka meter (mis. "150", "300 m") atau pecahan putaran (mis. "1/2", "1/4"); kosong = "". ' +
+    'Periksa kolom ini di SETIAP baris dengan teliti, termasuk tulisan kecil atau miring. Jangan tertukar dengan kolom KETERANGAN.';
   const b = 'FORMULIR B. Kolom dari kiri: NO DADA | NAMA TARUNA | PUSH UP | SIT UP | SHUTTLE RUN | KETERANGAN | TTD.\n' +
     'pushUp = angka PUSH UP, sitUp = angka SIT UP (bilangan bulat, biasanya 10-60); shuttle = SHUTTLE RUN dalam detik (biasanya 14-30, koma = titik desimal).';
   if (jenis === 'A') return a;
@@ -890,14 +909,48 @@ function skemaFoto_(jenis, gaya) {
   };
 }
 
-/** Teks jawaban model menjadi objek; pagar ```json yang kadang ditambahkan model dibuang. */
+/** Teks jawaban model menjadi objek: pagar ```json dan teks di luar {...} dibuang. Jawaban yang terpotong
+    (batas token) diselamatkan sampai baris terakhir yang utuh dan ditandai _terpotong. */
 function jsonDariTeks_(teks) {
-  const bersih = String(teks || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+  const t = String(teks || '');
+  const awal = t.indexOf('{');
+  const isi = awal >= 0 ? t.slice(awal).replace(/\s*```\s*$/, '') : '';
   try {
-    return JSON.parse(bersih);
-  } catch (e) {
-    throw fail_('ai', 'Jawaban AI tidak bisa dibaca. Ulangi dengan foto yang lebih jelas dan lurus.');
+    return JSON.parse(isi);
+  } catch (e) { /* coba selamatkan di bawah */ }
+  const tumpuk = [];
+  let dalamTeks = false;
+  let lolos = false;
+  let titik = -1;
+  let penutup = '';
+  for (let i = 0; i < isi.length; i++) {
+    const c = isi[i];
+    if (dalamTeks) {
+      if (lolos) lolos = false;
+      else if (c === '\\') lolos = true;
+      else if (c === '"') dalamTeks = false;
+      continue;
+    }
+    if (c === '"') dalamTeks = true;
+    else if (c === '{' || c === '[') tumpuk.push(c);
+    else if (c === '}' || c === ']') {
+      tumpuk.pop();
+      // objek baris selesai: kita berada lagi di dalam larik "baris" (kedalaman { [ )
+      if (c === '}' && tumpuk.length === 2 && tumpuk[1] === '[') {
+        titik = i;
+        penutup = ']}';
+      }
+    }
   }
+  if (titik > 0) {
+    try {
+      const obj = JSON.parse(isi.slice(0, titik + 1) + penutup);
+      obj._terpotong = true;
+      return obj;
+    } catch (e) { /* tetap gagal */ }
+  }
+  console.error('Jawaban AI tidak bisa diurai (' + t.length + ' karakter): ' + t.slice(0, 200));
+  throw fail_('ai', 'Jawaban AI tidak bisa dibaca (kemungkinan terpotong atau gambar sulit dibaca). Tekan Baca ulang; bila tetap gagal, foto/scan ulang lebih jelas dan lurus.');
 }
 
 function urlCloudflare_(ai) {
@@ -905,9 +958,26 @@ function urlCloudflare_(ai) {
   return 'https://api.cloudflare.com/client/v4/accounts/' + ai.akun + '/ai/run/' + ai.model;
 }
 
+/** UrlFetchApp dengan coba ulang untuk gangguan jaringan dan galat 5xx; URL (berisi Account ID) tidak ikut ke pesan galat. */
+function ambilAi_(url, opsi, nama) {
+  let res = null;
+  for (let i = 1; i <= AI_COBA; i++) {
+    try {
+      res = UrlFetchApp.fetch(url, opsi);
+    } catch (e) {
+      console.error(nama + ' tidak terjangkau (percobaan ' + i + '): ' + String(e && e.message).replace(url, '<url>'));
+      res = null;
+    }
+    if (res && res.getResponseCode() < 500) return res;
+    if (i < AI_COBA) Utilities.sleep(AI_JEDA_MS);
+  }
+  if (res) return res;
+  throw fail_('ai', 'Gagal menghubungi layanan AI ' + nama + ' (gangguan jaringan sesaat). Tekan Baca ulang.');
+}
+
 /** Cloudflare Workers AI (kuota gratis 10.000 neuron per hari; data tidak dipakai untuk melatih model). */
 function panggilCloudflare_(ai, prompt, mime, data, skema) {
-  const res = UrlFetchApp.fetch(urlCloudflare_(ai), {
+  const res = ambilAi_(urlCloudflare_(ai), {
     method: 'post',
     contentType: 'application/json',
     headers: { Authorization: 'Bearer ' + ai.token },
@@ -921,7 +991,7 @@ function panggilCloudflare_(ai, prompt, mime, data, skema) {
       temperature: 0,
       max_completion_tokens: CF_MAKS_TOKEN_KELUAR,
     }),
-  });
+  }, 'Cloudflare');
   const code = res.getResponseCode();
   let body = {};
   try { body = JSON.parse(res.getContentText()); } catch (e) { body = {}; }
@@ -945,7 +1015,7 @@ function panggilCloudflare_(ai, prompt, mime, data, skema) {
 
 function panggilGemini_(key, model, prompt, mime, data, skema) {
   const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent';
-  const res = UrlFetchApp.fetch(url, {
+  const res = ambilAi_(url, {
     method: 'post',
     contentType: 'application/json',
     headers: { 'x-goog-api-key': key },
@@ -954,7 +1024,7 @@ function panggilGemini_(key, model, prompt, mime, data, skema) {
       contents: [{ role: 'user', parts: [{ text: prompt }, { inline_data: { mime_type: mime, data: data } }] }],
       generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: skema },
     }),
-  });
+  }, 'Gemini');
   const code = res.getResponseCode();
   let body = {};
   try { body = JSON.parse(res.getContentText()); } catch (e) { body = {}; }
@@ -995,10 +1065,12 @@ function cocokkanFoto_(jenis, kelompok, hasil) {
       if (w && (nilai[field] < w[0] || nilai[field] > w[1])) ragu.push(field);
     });
     if (r.selisih && ragu.indexOf('lariPutaran') < 0) ragu.push('lariPutaran');
+    const lebihTeks = jenis === 'A' ? String(r.lebihTeks || '') : '';
+    if (lebihTeks && nilai.lariLebih === undefined && salah.indexOf('lariLebih') < 0 && ragu.indexOf('lariLebih') < 0) ragu.push('lariLebih');
     let yakin = FOTO_YAKIN.indexOf(r.yakin) >= 0 ? r.yakin : 'rendah';
     if (ragu.length) yakin = 'rendah';
     baris.push({
-      pesertaId: p.id, noDada: p.noDada, nama: p.nama, nilai: nilai, salah: salah, ragu: ragu,
+      pesertaId: p.id, noDada: p.noDada, nama: p.nama, nilai: nilai, salah: salah, ragu: ragu, lebihTeks: lebihTeks,
       keterangan: String(r.keterangan || '').slice(0, 100),
       yakin: yakin,
     });

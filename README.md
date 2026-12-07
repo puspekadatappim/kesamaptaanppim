@@ -99,7 +99,10 @@ Lalu terapkan versi baru deployment (lihat *Memperbarui*).
    Simpanan tercatat di sheet Log sebagai *Admin (foto formulir)*, dan kolom seleksior memakai testor kelompok itu. Foto/PDF tidak disimpan.
    AI tidak punya memori antar-lembar; yang dipakai adalah template tetap formulir aplikasi ini (prompt ringkas) agar hemat token.
    Formulir A: AI diberi tahu bahwa satu tanda X di kotak PUTARAN = 1 putaran (600 m) dan menyalin isi tiap kotak; aplikasi
-   menghitung sendiri jumlah X dan membaca kolom KELEBIHAN JARAK (mis. "150 m" menjadi 150).
+   menghitung sendiri jumlah X dan membaca kolom KELEBIHAN JARAK (mis. "150 m" menjadi 150; pecahan putaran
+   "1/2" atau "½" menjadi 300 m, "1/4" menjadi 150 m). Tulisan asli tampil di bawah kotaknya ("tertulis: …") untuk dicocokkan.
+   Gangguan jaringan sesaat ke layanan AI dicoba ulang otomatis; jawaban AI yang terpotong diselamatkan sampai baris utuh terakhir.
+   Lembar yang gagal bisa dibaca ulang sekaligus lewat **Baca ulang yang gagal**.
    Keyakinan dinilai AI sendiri dan bisa keliru. Karena itu: gambar yang buram/gelap (dicek di HP) atau dinilai AI kurang jelas
    diberi peringatan kuning dan tidak ada baris yang dicentang otomatis; angka di luar kisaran umum (push up/sit up 5–60,
    shuttle 13–32 dtk) atau hitungan kotak X yang tidak cocok ditandai kuning dan tidak dicentang otomatis.

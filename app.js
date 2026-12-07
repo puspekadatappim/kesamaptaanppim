@@ -1807,7 +1807,7 @@ function tabelHasilHtml(h, kurangJelas) {
     const isi = kolom.some(([f]) => r.nilai[f] !== undefined);
     const beda = kolom.some(([f]) => r.nilai[f] !== undefined && r.nilai[f] !== p[f]);
     const centang = !kurangJelas && isi && beda && r.yakin !== 'rendah' && !r.salah.length;
-    const sel = kolom.map(([f, label, bulat]) => `<td class="${r.salah.includes(f) ? 'salah' : ragu.includes(f) ? 'ragu' : ''}"${ragu.includes(f) ? ` title="Perlu dicek: ${esc(FOTO_RAGU[f] || '')}"` : ''}><input data-f="${f}" inputmode="${bulat ? 'numeric' : 'decimal'}" value="${esc(r.nilai[f] ?? '')}" aria-label="${esc(label)} nomor ${esc(r.noDada)}"><small>sistem: ${esc(p[f] ?? '–')}</small></td>`).join('');
+    const sel = kolom.map(([f, label, bulat]) => `<td class="${r.salah.includes(f) ? 'salah' : ragu.includes(f) ? 'ragu' : ''}"${ragu.includes(f) ? ` title="Perlu dicek: ${esc(FOTO_RAGU[f] || '')}"` : ''}><input data-f="${f}" inputmode="${bulat ? 'numeric' : 'decimal'}" value="${esc(r.nilai[f] ?? '')}" aria-label="${esc(label)} nomor ${esc(r.noDada)}"><small>sistem: ${esc(p[f] ?? '–')}</small>${f === 'lariLebih' && r.lebihTeks && r.lebihTeks !== String(r.nilai[f] ?? '') ? `<small class="tertulis">tertulis: ${esc(r.lebihTeks)}</small>` : ''}</td>`).join('');
     return `<tr data-id="${esc(r.pesertaId)}"><td><input type="checkbox" data-pilih ${centang ? 'checked' : ''} aria-label="Simpan nomor ${esc(r.noDada)}"></td><td>${bib(p.noDada ? p : { warna: h.warna, noDada: r.noDada })}</td>` +
       `<td class="name">${esc(r.nama)}${r.keterangan ? `<br><small>Ket: ${esc(r.keterangan)}</small>` : ''}${ragu.length ? `<br><small class="ragu-ket">Cek: ${ragu.map((f) => esc(FOTO_RAGU[f] || f)).join('; ')}</small>` : ''}</td>${sel}<td><span class="yakin yakin-${esc(r.yakin)}">${esc(r.yakin)}</span></td></tr>`;
   }).join('');
@@ -1850,9 +1850,11 @@ function renderFotoBar() {
   let bar = wadah.querySelector('.foto-bar');
   const siap = FOTO.item.filter((x) => x.status === 'ok').length;
   const selesai = FOTO.item.filter((x) => x.status === 'tersimpan' || x.status === 'gagal').length;
+  const gagal = FOTO.item.filter((x) => x.status === 'gagal').length;
   if (siap < 2 && !selesai) { if (bar) bar.remove(); return; }
   if (!bar) { bar = document.createElement('div'); bar.className = 'foto-bar aksi'; wadah.prepend(bar); }
   bar.innerHTML = (siap >= 2 ? `<button type="button" class="primary" data-aksi="simpan-semua">Simpan semua yang siap (${siap})</button>` : '') +
+    (gagal ? `<button type="button" data-aksi="ulang-gagal">Baca ulang yang gagal (${gagal})</button>` : '') +
     (selesai ? `<button type="button" data-aksi="bersih">Bersihkan yang selesai/gagal</button>` : '');
 }
 function buangKartu(it) {
@@ -1930,6 +1932,12 @@ async function onFotoHasilKlik(e) {
     for (const it of FOTO.item.filter((x) => x.status === 'ok')) {
       if (!(await simpanKartu(it, $(`#foto-hasil [data-fid="${it.id}"]`)))) break;
     }
+    return;
+  }
+  if (aksi === 'ulang-gagal') {
+    FOTO.item.filter((x) => x.status === 'gagal').forEach((x) => { x.status = 'antri'; x.pesan = ''; renderKartu(x); });
+    renderFotoBar();
+    prosesAntrean();
     return;
   }
   if (aksi === 'bersih') { FOTO.item.filter((x) => x.status === 'tersimpan' || x.status === 'gagal').forEach(buangKartu); return; }
