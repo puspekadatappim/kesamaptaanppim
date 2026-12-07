@@ -48,6 +48,12 @@ PDF hasil scan dirender menjadi gambar di browser memakai pdf.js (Mozilla, Apach
 (bawaan `gemini-flash-latest`). Pada tingkat gratis Gemini, Google dapat memakai isi permintaan untuk meningkatkan layanannya.
 
 Bila keduanya terisi, Cloudflare yang dipakai; paksa salah satu dengan `AI_PENYEDIA` = `cloudflare` atau `gemini`.
+**AI cadangan (otomatis)**: bila AI utama gagal terhubung, kena limit/kuota, galat server, atau jawabannya tak terbaca,
+server langsung mencoba AI berikutnya tanpa tindakan admin. AI yang gagal atau lambat (lebih dari 60 detik) didahului
+cadangannya selama 10 menit, jadi lembar berikutnya tidak menunggu lagi. Kartu hasil menulis AI yang membaca, mis. "dibaca Gemini … (cadangan)".
+Urutannya: `AI_PENYEDIA` (atau Cloudflare), model kedua di penyedia yang sama (`CF_MODEL_CADANGAN`, mis.
+`@cf/meta/llama-4-scout-17b-16e-instruct`, gratis dari kuota yang sama; atau `GEMINI_MODEL_CADANGAN`), lalu penyedia lain yang kuncinya terisi.
+`AI_CADANGAN` = `gemini`/`cloudflare` membatasi penyedia cadangan; isi `tidak` untuk mematikannya. `cekAI` menguji semua AI dalam urutan.
 Setelah mengisi kunci, pilih fungsi **`cekAI`** → **Jalankan** → izinkan akses *terhubung ke layanan eksternal*; log harus menunjukkan `HTTP 200`.
 Lalu terapkan versi baru deployment (lihat *Memperbarui*).
 

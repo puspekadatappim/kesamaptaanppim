@@ -636,8 +636,11 @@ function aksesFoto_(kegiatanId, oleh) {
 const GEMINI_MODEL_BAWAAN = 'gemini-flash-latest';
 const CF_MODEL_BAWAAN = '@cf/google/gemma-4-26b-a4b-it';
 const CF_MAKS_TOKEN_KELUAR = 12000; // cukup untuk ±40 baris; jawaban terpotong tidak bisa dibaca
-const AI_COBA = 2; // gangguan jaringan sesaat (mis. "Address unavailable") dicoba ulang sekali
+const AI_COBA = 2; // gangguan jaringan sesaat (mis. "Address unavailable") dicoba ulang sekali bila tidak ada AI cadangan
 const AI_JEDA_MS = 2000;
+const AI_LAMA_MS = 60000; // AI yang menjawab lebih lama dari ini dianggap lambat
+const AI_ISTIRAHAT_DTK = 600; // AI yang gagal/lambat didahului cadangannya selama 10 menit
+const AI_BATAS_MS = 240000; // jangan mulai AI berikutnya lewat dari ini (batas Apps Script 6 menit per permintaan)
 const FOTO_MAKS_BASE64 = 7000000; // ±5 MB gambar
 const FOTO_MAKS_PER_10MIN = 40;
 const FOTO_MAKS_BARIS = 40;
@@ -657,7 +660,7 @@ function bacaFoto_(req) {
   if (FOTO_MIME.indexOf(req.mime) < 0 || !gambar || gambar.length > FOTO_MAKS_BASE64 || /[^A-Za-z0-9+/=]/.test(gambar)) {
     throw fail_('bad_request', 'Foto tidak valid atau terlalu besar.');
   }
-  const ai = penyediaAi_();
+  const daftar = daftarAi_();
   const pilih = { jenis: jenisFoto_(req.jenis), gelombang: gelFoto_(req.gelombang), warna: warnaFoto_(req.warna) };
   const lengkap = Boolean(pilih.jenis && pilih.gelombang && pilih.warna);
   const kelompok = lengkap ? anggotaKelompok_(req.kegiatanId, pilih.gelombang, pilih.warna) : [];
@@ -668,9 +671,8 @@ function bacaFoto_(req) {
   cache.put('foto_n', String(n + 1), 600);
   const jenisSkema = lengkap ? pilih.jenis : '';
   const prompt = lengkap ? promptFoto_(pilih.jenis, pilih.gelombang, pilih.warna, kelompok) : promptOtomatis_();
-  const hasil = ai.nama === 'cloudflare'
-    ? panggilCloudflare_(ai, prompt, req.mime, gambar, skemaFoto_(jenisSkema, 'json'))
-    : panggilGemini_(ai.key, ai.model, prompt, req.mime, gambar, skemaFoto_(jenisSkema, 'gemini'));
+  const baca = bacaDenganAi_(daftar, prompt, req.mime, gambar, jenisSkema);
+  const hasil = baca.hasil;
   const kepala = (hasil && hasil.kepala) || {};
   const det = {
     jenis: pilih.jenis || jenisFoto_(kepala.jenis),
@@ -678,7 +680,40 @@ function bacaFoto_(req) {
     warna: pilih.warna || warnaFoto_(kepala.warna),
   };
   const catatan = (hasil && hasil._terpotong ? 'Jawaban AI terpotong; baris di bagian bawah lembar mungkin belum terbaca. ' : '') + String((hasil && hasil.catatan) || '');
-  return hasilKelompok_(req.kegiatanId, det, mentahFoto_(hasil), catatan, mutuFoto_(hasil));
+  const out = hasilKelompok_(req.kegiatanId, det, mentahFoto_(hasil), catatan, mutuFoto_(hasil));
+  out.ai = baca.label;
+  out.cadangan = baca.cadangan;
+  return out;
+}
+
+/** Coba AI satu per satu sesuai urutan: bila gagal terhubung, kena limit/kuota, galat server, atau jawabannya tak terbaca,
+    langsung pindah ke cadangan. AI yang gagal atau lambat didahului cadangannya untuk lembar-lembar berikutnya. */
+function bacaDenganAi_(daftar, prompt, mime, gambar, jenisSkema) {
+  const cache = CacheService.getScriptCache();
+  const urut = daftar.filter((ai) => !cache.get(ai.kunci)).concat(daftar.filter((ai) => cache.get(ai.kunci)));
+  const mulai = Date.now();
+  const galat = [];
+  for (let i = 0; i < urut.length; i++) {
+    const ai = urut[i];
+    if (i > 0 && Date.now() - mulai > AI_BATAS_MS) break;
+    const t0 = Date.now();
+    try {
+      const coba = urut.length > 1 ? 1 : AI_COBA;
+      const hasil = ai.nama === 'cloudflare'
+        ? panggilCloudflare_(ai, prompt, mime, gambar, skemaFoto_(jenisSkema, 'json'), coba)
+        : panggilGemini_(ai.key, ai.model, prompt, mime, gambar, skemaFoto_(jenisSkema, 'gemini'), coba);
+      if (Date.now() - t0 > AI_LAMA_MS && urut.length > 1) cache.put(ai.kunci, 'lambat', AI_ISTIRAHAT_DTK);
+      return { hasil: hasil, label: ai.label, cadangan: ai !== daftar[0] };
+    } catch (e) {
+      const pesan = String((e && e.message) || e);
+      console.error('AI ' + ai.label + ' gagal: ' + pesan);
+      galat.push({ label: ai.label, code: (e && e.code) || 'ai', pesan: pesan });
+      if (urut.length > 1) cache.put(ai.kunci, 'gagal', AI_ISTIRAHAT_DTK);
+    }
+  }
+  if (galat.length === 1) throw fail_(galat[0].code, galat[0].pesan);
+  const semuaLimit = galat.length && galat.every((g) => g.code === 'busy');
+  throw fail_(semuaLimit ? 'busy' : 'ai', 'Semua AI gagal. ' + galat.map((g) => g.label + ': ' + g.pesan).join(' | ').slice(0, 400));
 }
 
 /** Penilaian AI atas kejelasan gambar: { kualitas: 'jelas'|'kurang', masalah }. */
@@ -847,23 +882,54 @@ function promptOtomatis_() {
     aturanFoto_('') + '\n' + aturanUmumFoto_();
 }
 
-/** Penyedia AI yang aktif beserta kredensialnya dari Properti skrip; galat setup bila belum lengkap. */
-function penyediaAi_() {
-  const props = PropertiesService.getScriptProperties();
-  const pilih = String(props.getProperty('AI_PENYEDIA') || '').trim().toLowerCase();
-  const nama = pilih || (props.getProperty('CF_API_TOKEN') ? 'cloudflare' : 'gemini');
+/** Satu penyedia AI dengan kredensialnya dari Properti skrip; null bila kuncinya belum diisi. */
+function aiDari_(props, nama, model) {
   if (nama === 'cloudflare') {
     const akun = String(props.getProperty('CF_ACCOUNT_ID') || '').trim();
     const token = String(props.getProperty('CF_API_TOKEN') || '').trim();
-    if (!/^[0-9a-f]{32}$/i.test(akun) || !token) {
-      throw fail_('setup', 'Cloudflare belum diatur. Isi CF_ACCOUNT_ID dan CF_API_TOKEN di Apps Script: Setelan proyek > Properti skrip.');
-    }
-    return { nama: nama, akun: akun, token: token, model: props.getProperty('CF_MODEL') || CF_MODEL_BAWAAN };
+    if (!/^[0-9a-f]{32}$/i.test(akun) || !token) return null;
+    const m = String(model || props.getProperty('CF_MODEL') || CF_MODEL_BAWAAN).trim();
+    return { nama: nama, akun: akun, token: token, model: m, label: 'Cloudflare ' + m.split('/').pop(), kunci: 'ai_istirahat_cf_' + m.replace(/[^A-Za-z0-9]/g, '_').slice(0, 80) };
   }
-  if (nama !== 'gemini') throw fail_('setup', 'AI_PENYEDIA harus "cloudflare" atau "gemini".');
-  const key = props.getProperty('GEMINI_API_KEY');
-  if (!key) throw fail_('setup', 'Kunci AI belum diatur. Isi CF_ACCOUNT_ID dan CF_API_TOKEN (Cloudflare, gratis) atau GEMINI_API_KEY di Apps Script: Setelan proyek > Properti skrip.');
-  return { nama: nama, key: key, model: props.getProperty('GEMINI_MODEL') || GEMINI_MODEL_BAWAAN };
+  if (nama === 'gemini') {
+    const key = String(props.getProperty('GEMINI_API_KEY') || '').trim();
+    if (!key) return null;
+    const m = String(model || props.getProperty('GEMINI_MODEL') || GEMINI_MODEL_BAWAAN).trim();
+    return { nama: nama, key: key, model: m, label: 'Gemini ' + m, kunci: 'ai_istirahat_gm_' + m.replace(/[^A-Za-z0-9]/g, '_').slice(0, 80) };
+  }
+  return null;
+}
+
+/** Urutan AI: AI_PENYEDIA dulu, lalu cadangan. AI_CADANGAN (mis. "gemini") mengatur cadangan; bila kosong, semua penyedia
+    lain yang kuncinya terisi dipakai otomatis. CF_MODEL_CADANGAN / GEMINI_MODEL_CADANGAN menambah model kedua di penyedia sama. */
+function daftarAi_() {
+  const props = PropertiesService.getScriptProperties();
+  const pilih = String(props.getProperty('AI_PENYEDIA') || '').trim().toLowerCase();
+  const utama = pilih || (props.getProperty('CF_API_TOKEN') ? 'cloudflare' : 'gemini');
+  if (utama !== 'cloudflare' && utama !== 'gemini') throw fail_('setup', 'AI_PENYEDIA harus "cloudflare" atau "gemini".');
+  const lain = utama === 'cloudflare' ? 'gemini' : 'cloudflare';
+  const cadangan = String(props.getProperty('AI_CADANGAN') || lain).toLowerCase().split(/[\s,;]+/)
+    .filter((x) => x === 'cloudflare' || x === 'gemini');
+  const daftar = [];
+  const tambah = (ai) => { if (ai && !daftar.some((x) => x.kunci === ai.kunci)) daftar.push(ai); };
+  tambah(aiDari_(props, utama));
+  if (!daftar.length) {
+    throw fail_('setup', utama === 'cloudflare'
+      ? 'Cloudflare belum diatur. Isi CF_ACCOUNT_ID dan CF_API_TOKEN di Apps Script: Setelan proyek > Properti skrip.'
+      : 'Kunci AI belum diatur. Isi CF_ACCOUNT_ID dan CF_API_TOKEN (Cloudflare, gratis) atau GEMINI_API_KEY di Apps Script: Setelan proyek > Properti skrip.');
+  }
+  const modelKedua = (nama) => props.getProperty(nama === 'cloudflare' ? 'CF_MODEL_CADANGAN' : 'GEMINI_MODEL_CADANGAN');
+  tambah(modelKedua(utama) && aiDari_(props, utama, modelKedua(utama)));
+  cadangan.forEach((nama) => {
+    tambah(aiDari_(props, nama));
+    tambah(modelKedua(nama) && aiDari_(props, nama, modelKedua(nama)));
+  });
+  return daftar;
+}
+
+/** Penyedia AI utama (nama lama, dipakai cekAI). */
+function penyediaAi_() {
+  return daftarAi_()[0];
 }
 
 function promptFoto_(jenis, gel, warna, kelompok) {
@@ -959,9 +1025,10 @@ function urlCloudflare_(ai) {
 }
 
 /** UrlFetchApp dengan coba ulang untuk gangguan jaringan dan galat 5xx; URL (berisi Account ID) tidak ikut ke pesan galat. */
-function ambilAi_(url, opsi, nama) {
+function ambilAi_(url, opsi, nama, coba) {
+  const kali = coba || AI_COBA;
   let res = null;
-  for (let i = 1; i <= AI_COBA; i++) {
+  for (let i = 1; i <= kali; i++) {
     try {
       res = UrlFetchApp.fetch(url, opsi);
     } catch (e) {
@@ -969,14 +1036,14 @@ function ambilAi_(url, opsi, nama) {
       res = null;
     }
     if (res && res.getResponseCode() < 500) return res;
-    if (i < AI_COBA) Utilities.sleep(AI_JEDA_MS);
+    if (i < kali) Utilities.sleep(AI_JEDA_MS);
   }
   if (res) return res;
   throw fail_('ai', 'Gagal menghubungi layanan AI ' + nama + ' (gangguan jaringan sesaat). Tekan Baca ulang.');
 }
 
 /** Cloudflare Workers AI (kuota gratis 10.000 neuron per hari; data tidak dipakai untuk melatih model). */
-function panggilCloudflare_(ai, prompt, mime, data, skema) {
+function panggilCloudflare_(ai, prompt, mime, data, skema, coba) {
   const res = ambilAi_(urlCloudflare_(ai), {
     method: 'post',
     contentType: 'application/json',
@@ -991,7 +1058,7 @@ function panggilCloudflare_(ai, prompt, mime, data, skema) {
       temperature: 0,
       max_completion_tokens: CF_MAKS_TOKEN_KELUAR,
     }),
-  }, 'Cloudflare');
+  }, 'Cloudflare', coba);
   const code = res.getResponseCode();
   let body = {};
   try { body = JSON.parse(res.getContentText()); } catch (e) { body = {}; }
@@ -1013,7 +1080,7 @@ function panggilCloudflare_(ai, prompt, mime, data, skema) {
   return isi && typeof isi === 'object' ? isi : jsonDariTeks_(isi);
 }
 
-function panggilGemini_(key, model, prompt, mime, data, skema) {
+function panggilGemini_(key, model, prompt, mime, data, skema, coba) {
   const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent';
   const res = ambilAi_(url, {
     method: 'post',
@@ -1024,7 +1091,7 @@ function panggilGemini_(key, model, prompt, mime, data, skema) {
       contents: [{ role: 'user', parts: [{ text: prompt }, { inline_data: { mime_type: mime, data: data } }] }],
       generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: skema },
     }),
-  }, 'Gemini');
+  }, 'Gemini', coba);
   const code = res.getResponseCode();
   let body = {};
   try { body = JSON.parse(res.getContentText()); } catch (e) { body = {}; }
@@ -1078,21 +1145,30 @@ function cocokkanFoto_(jenis, kelompok, hasil) {
   return { jenis: jenis, baris: baris, asing: asing, hilang: hilang, catatan: String((hasil && hasil.catatan) || '').slice(0, 200) };
 }
 
-/** Jalankan sekali dari editor setelah mengisi kunci AI: memberi izin akses internet dan menguji kunci. */
+/** Jalankan sekali dari editor setelah mengisi kunci AI: memberi izin akses internet dan menguji SEMUA AI (utama dan cadangan). */
 function cekAI() {
-  const ai = penyediaAi_();
   const teks = 'Jawab satu kata: siap';
-  const res = ai.nama === 'cloudflare'
-    ? UrlFetchApp.fetch(urlCloudflare_(ai), {
-      method: 'post', contentType: 'application/json', headers: { Authorization: 'Bearer ' + ai.token }, muteHttpExceptions: true,
-      payload: JSON.stringify({ messages: [{ role: 'user', content: teks }], max_completion_tokens: 64 }),
-    })
-    : UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(ai.model) + ':generateContent', {
-      method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': ai.key }, muteHttpExceptions: true,
-      payload: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: teks }] }] }),
-    });
-  Logger.log(ai.nama + ' (' + ai.model + ') menjawab HTTP ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 300));
-  return res.getResponseCode();
+  let kode = 0;
+  daftarAi_().forEach((ai, i) => {
+    let res;
+    try {
+      res = ai.nama === 'cloudflare'
+      ? UrlFetchApp.fetch(urlCloudflare_(ai), {
+        method: 'post', contentType: 'application/json', headers: { Authorization: 'Bearer ' + ai.token }, muteHttpExceptions: true,
+        payload: JSON.stringify({ messages: [{ role: 'user', content: teks }], max_completion_tokens: 64 }),
+      })
+      : UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(ai.model) + ':generateContent', {
+        method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': ai.key }, muteHttpExceptions: true,
+        payload: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: teks }] }] }),
+      });
+    } catch (e) {
+      Logger.log((i ? 'CADANGAN ' + i : 'UTAMA') + ' ' + ai.label + ' tidak terjangkau: ' + String(e && e.message).split('https://')[0]);
+      return;
+    }
+    Logger.log((i ? 'CADANGAN ' + i : 'UTAMA') + ' ' + ai.label + ' menjawab HTTP ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 200));
+    if (i === 0) kode = res.getResponseCode();
+  });
+  return kode;
 }
 
 /** Nama lama, tetap ada agar petunjuk sebelumnya masih berlaku. */

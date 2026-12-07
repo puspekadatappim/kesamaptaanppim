@@ -632,6 +632,55 @@ test('foto.baca: gangguan jaringan dicoba ulang sekali, pesan galat tidak memuat
   assert.equal(g.net.calls.length - sebelum, 2, '5xx dicoba ulang sekali');
 });
 
+test('foto.baca: AI utama gagal/limit langsung pindah ke cadangan, lembar berikutnya mendahulukan cadangan', () => {
+  const { g, foto } = siapFoto();
+  const akun = 'e'.repeat(32);
+  g.props.set('CF_ACCOUNT_ID', akun);
+  g.props.set('CF_API_TOKEN', 't');
+  g.props.set('GEMINI_API_KEY', 'k');
+  const isi = JSON.stringify({ kualitas: 'jelas', baris: [{ noDada: '1', jumlahX: '3', kelebihanJarak: '325', keterangan: '', yakin: 'tinggi' }] });
+  let cfMati = true;
+  g.net.handler = (url) => {
+    if (url.includes('cloudflare')) {
+      if (cfMati) throw new Error('Address unavailable: ' + url);
+      return { code: 200, body: { success: true, result: { choices: [{ message: { content: isi } }] } } };
+    }
+    return { code: 200, body: { candidates: [{ content: { parts: [{ text: isi }] } }] } };
+  };
+  const r = foto();
+  assert.equal(r.ok, true, r.error);
+  assert.deepEqual(r.data.baris[0].nilai, { lariPutaran: 3, lariLebih: 325 });
+  assert.equal(r.data.cadangan, true);
+  assert.match(r.data.ai, /^Gemini/);
+  assert.deepEqual(g.net.calls.map((c) => (c.url.includes('cloudflare') ? 'cf' : 'gm')), ['cf', 'gm'], 'tanpa coba ulang bila ada cadangan');
+  cfMati = false;
+  const sebelum = g.net.calls.length;
+  const r2 = foto();
+  assert.equal(r2.ok, true, r2.error);
+  assert.deepEqual(g.net.calls.slice(sebelum).map((c) => (c.url.includes('cloudflare') ? 'cf' : 'gm')), ['gm'], 'AI yang baru gagal diistirahatkan');
+  assert.equal(r2.data.cadangan, true);
+});
+
+test('foto.baca: semua AI gagal dilaporkan bersama; semua kena limit jadi busy; AI_CADANGAN bisa membatasi', () => {
+  const { g, foto } = siapFoto();
+  const akun = 'f'.repeat(32);
+  g.props.set('CF_ACCOUNT_ID', akun);
+  g.props.set('CF_API_TOKEN', 't');
+  g.props.set('GEMINI_API_KEY', 'k');
+  g.net.handler = (url) => (url.includes('cloudflare') ? { code: 429, body: { success: false, errors: [{ code: 1, message: 'limit' }] } } : { code: 429, body: { error: { message: 'quota' } } });
+  const r = foto();
+  assert.equal(r.code, 'busy');
+  assert.match(r.error, /Semua AI gagal/);
+  assert.match(r.error, /Cloudflare/);
+  assert.match(r.error, /Gemini/);
+  assert.equal(r.error.includes(akun), false);
+  g.props.set('AI_CADANGAN', 'tidak');
+  g.net.handler = () => ({ code: 502, body: {} });
+  const sebelum = g.net.calls.length;
+  assert.equal(foto().code, 'ai');
+  assert.equal(g.net.calls.length - sebelum, 2, 'tanpa cadangan: satu AI, 5xx dicoba ulang sekali');
+});
+
 test('simpan dari foto: log ditandai dan oleh diisi testor kelompok yang valid', () => {
   const { g, admin, keg, add } = siapFoto();
   const t = admin('testor.add', { kegiatanId: keg.id, rows: [{ nama: 'Budi', nip: '1', pos: 'A', warna: 'Merah' }, { nama: 'Sri', nip: '2', pos: 'B1', warna: 'Merah' }] }).data;

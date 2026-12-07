@@ -1589,7 +1589,7 @@ function ringkasNomor(list) {
    sendiri; admin memeriksa angka lalu menyimpan. Gambar dikecilkan di HP agar ringan dikirim lewat jaringan lapangan. */
 const FOTO_MAKS_SISI = 2000;
 const FOTO_KUALITAS = 0.85;
-const FOTO_TIMEOUT_MS = 150000;
+const FOTO_TIMEOUT_MS = 330000; // server bisa mencoba AI cadangan bila AI utama gagal/lambat (batas Apps Script 6 menit)
 const FOTO_MAKS_HALAMAN = 30;
 const PDF_A4_RASIO = [1.3, 1.7]; // tinggi/lebar halaman tegak: A4 1,414, F4 1,535, scan F4/Legal hingga ±1,6
 const PDF_POTONG = [0.14, 0.83]; // judul + kop mulai ±18%, tabel berakhir ±78% tinggi halaman
@@ -1768,7 +1768,7 @@ async function prosesAntrean() {
     it.status = 'baca';
     renderKartu(it);
     const sisa = FOTO.item.filter((x) => x.status === 'antri').length;
-    fotoMsg(`AI membaca ${it.label}${sisa ? ` (${sisa} lagi antre)` : ''}… 10–60 detik per lembar, jangan tutup halaman.`);
+    fotoMsg(`AI membaca ${it.label}${sisa ? ` (${sisa} lagi antre)` : ''}… 10–60 detik per lembar (lebih lama bila pindah ke AI cadangan), jangan tutup halaman.`);
     const kunci = { jenis: $('#foto-jenis').value, gelombang: $('#foto-gel').value, warna: $('#foto-warna').value };
     try {
       terimaHasil(it, await Api.call('foto.baca', { pin: pin(), kegiatanId: S.kid, ...kunci, mime: 'image/jpeg', gambar: it.gambar.split(',')[1] }, { timeoutMs: FOTO_TIMEOUT_MS }));
@@ -1844,8 +1844,9 @@ function renderKartu(it) {
   const d = (h && h.deteksi) || {};
   el.className = `foto-kartu st-${it.status}`;
   const kelompok = it.status === 'ok' ? ` · Formulir ${esc(h.jenis)} · Gel. ${esc(h.gelombang)} · ${esc(h.warna)}` : '';
+  const olehAi = h && h.ai && it.status !== 'gagal' ? ` · dibaca ${esc(h.ai)}${h.cadangan ? ' (cadangan)' : ''}` : '';
   const thumb = it.gambar ? `<img class="fk-thumb" src="${esc(it.gambar)}" alt="Gambar ${esc(it.label)}, ketuk untuk memperbesar" data-zoom>` : '';
-  const kepala = `<div class="fk-head">${thumb}<div class="fk-judul"><b>${esc(it.label)}</b><span class="fk-st">${esc(FOTO_STATUS[it.status])}${kelompok}</span></div>` +
+  const kepala = `<div class="fk-head">${thumb}<div class="fk-judul"><b>${esc(it.label)}</b><span class="fk-st">${esc(FOTO_STATUS[it.status])}${kelompok}${olehAi}</span></div>` +
     (it.status === 'baca' ? '' : `<button type="button" class="fk-x" data-aksi="hapus" aria-label="Buang ${esc(it.label)}">×</button>`) + '</div>';
   const kurangJelas = Boolean(h && h.kualitas === 'kurang');
   const mutu = [kurangJelas && `Menurut AI gambar kurang jelas${h.masalah ? `: ${h.masalah}` : ''}.`, it.mutu].filter(Boolean);
