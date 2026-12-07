@@ -520,27 +520,29 @@ test('foto.baca otomatis: kop tak terbaca ditebak dari nomor dada, bila ragu adm
   assert.equal(g.post({ action: 'foto.cocokkan', pin: keg.pinTestor, kegiatanId: keg.id }).code, 'forbidden');
 });
 
-test('foto.baca A: putaran dihitung dari salinan kotak X, kelebihan jarak berupa teks terbaca, selisih jadi ragu', () => {
+test('foto.baca A: skema memakai kolom teks wajib jumlahX/kelebihanJarak, 6 putaran jadi ragu', () => {
   const { g, add, foto, jawab } = siapFoto();
   g.props.set('GEMINI_API_KEY', 'k');
   jawab({ kualitas: 'jelas', baris: [
-    { noDada: '1', kotak: ['X', 'X', 'X', 'X', '-', '-'], putaran: 4, lebih: '150 m', yakin: 'tinggi' },
-    { noDada: '2', kotak: ['X', 'X', 'X', 'X', 'X', ''], putaran: 4, lebih: '20', yakin: 'tinggi' },
+    { noDada: '1', jumlahX: '4', kelebihanJarak: '150 m', keterangan: '', yakin: 'tinggi' },
+    { noDada: '2', jumlahX: '6', kelebihanJarak: '20', keterangan: '', yakin: 'tinggi' },
   ] });
   const r = foto();
   assert.equal(r.ok, true, r.error);
   assert.deepEqual(r.data.baris[0].nilai, { lariPutaran: 4, lariLebih: 150 });
   assert.equal(r.data.baris[0].yakin, 'tinggi');
-  assert.deepEqual(r.data.baris[1].nilai, { lariPutaran: 5, lariLebih: 20 }, 'jumlah X yang dipakai, bukan angka putaran AI');
-  assert.deepEqual(r.data.baris[1].ragu, ['lariPutaran']);
-  assert.equal(r.data.baris[1].yakin, 'rendah', 'selisih hitungan menurunkan keyakinan');
+  assert.deepEqual(r.data.baris[1].nilai, { lariPutaran: 6, lariLebih: 20 });
+  assert.deepEqual(r.data.baris[1].ragu, ['lariPutaran'], '6 putaran hampir mustahil: kemungkinan kotak bergaris ikut dihitung');
+  assert.equal(r.data.baris[1].yakin, 'rendah');
   assert.equal(r.data.baris[1].pesertaId, add[1].id);
   const kirim = JSON.parse(g.net.calls[0].opts.payload);
   const teks = kirim.contents[0].parts[0].text;
-  assert.match(teks, /satu tanda silang \(X\) = peserta sudah menyelesaikan 1 putaran/);
-  assert.match(teks, /garis horizontal panjang/);
+  assert.match(teks, /satu huruf X/);
+  assert.match(teks, /BUKAN banyaknya kotak/);
   assert.match(teks, /KELEBIHAN JARAK/);
-  assert.equal(kirim.generationConfig.responseSchema.properties.baris.items.properties.lebih.type, 'STRING');
+  const item = kirim.generationConfig.responseSchema.properties.baris.items;
+  assert.equal(item.properties.kelebihanJarak.type, 'STRING');
+  assert.deepEqual(item.required, ['noDada', 'jumlahX', 'kelebihanJarak', 'keterangan', 'yakin'], 'kolom wajib agar tidak dilewati model');
 });
 
 test('foto.baca B: angka di luar kisaran wajar jadi ragu, kualitas gambar kurang diteruskan dan dibawa saat cocokkan ulang', () => {
@@ -564,8 +566,8 @@ test('foto.baca A: kelebihan jarak berupa pecahan putaran diubah ke meter, tulis
   const { g, foto, jawab } = siapFoto();
   g.props.set('GEMINI_API_KEY', 'k');
   jawab({ kualitas: 'jelas', baris: [
-    { noDada: '1', kotak: ['X', 'X', 'X', 'X', 'X', '-'], lebih: '½ ptrn', yakin: 'tinggi' },
-    { noDada: '2', kotak: ['X', 'X', 'X', 'X', '-', '-'], lebih: 'ok', yakin: 'tinggi' },
+    { noDada: '1', jumlahX: '5', lebih: '½ ptrn', yakin: 'tinggi' },
+    { noDada: '2', jumlahX: '4', lebih: 'ok', yakin: 'tinggi' },
   ] });
   const r = foto().data;
   assert.deepEqual(r.baris[0].nilai, { lariPutaran: 5, lariLebih: 300 });
@@ -573,14 +575,14 @@ test('foto.baca A: kelebihan jarak berupa pecahan putaran diubah ke meter, tulis
   assert.deepEqual(r.baris[1].nilai, { lariPutaran: 4 });
   assert.deepEqual(r.baris[1].ragu, ['lariLebih'], 'ada tulisan di kolom kelebihan jarak tapi tak terbaca angka');
   assert.equal(r.baris[1].yakin, 'rendah');
-  jawab({ kualitas: 'jelas', baris: [{ noDada: '1', kotak: ['X', 'X', 'X'], lebih: '1/4', yakin: 'sedang' }] });
+  jawab({ kualitas: 'jelas', baris: [{ noDada: '1', jumlahX: '3', lebih: '1/4', yakin: 'sedang' }] });
   assert.equal(foto().data.baris[0].nilai.lariLebih, 150);
 });
 
 test('foto.baca A: angka tulisan tangan yang terbaca huruf (Ч60, S6S, y45) dikembalikan ke digit', () => {
   const { g, foto, jawab } = siapFoto();
   g.props.set('GEMINI_API_KEY', 'k');
-  const coba = (lebih) => { jawab({ kualitas: 'jelas', baris: [{ noDada: '1', kotak: ['X', 'X', 'X'], lebih, yakin: 'tinggi' }] }); const b = foto().data.baris[0]; return [b.nilai.lariLebih, b.ragu.join()]; };
+  const coba = (lebih) => { jawab({ kualitas: 'jelas', baris: [{ noDada: '1', jumlahX: '3', lebih, yakin: 'tinggi' }] }); const b = foto().data.baris[0]; return [b.nilai.lariLebih, b.ragu.join()]; };
   assert.deepEqual(coba('Ч60'), [460, '']);
   assert.deepEqual(coba('S6S'), [565, '']);
   assert.deepEqual(coba('y45'), [445, '']);
@@ -594,7 +596,7 @@ test('foto.baca A: angka tulisan tangan yang terbaca huruf (Ч60, S6S, y45) dike
 test('foto.baca: jawaban AI terpotong diselamatkan sampai baris utuh terakhir', () => {
   const { g, foto } = siapFoto();
   g.props.set('GEMINI_API_KEY', 'k');
-  const utuh = JSON.stringify({ kualitas: 'jelas', baris: [{ noDada: '1', kotak: ['X', 'X'], lebih: '10 "m"', yakin: 'tinggi' }, { noDada: '2', kotak: ['X'], yakin: 'tinggi' }] });
+  const utuh = JSON.stringify({ kualitas: 'jelas', baris: [{ noDada: '1', jumlahX: '2', lebih: '10 "m"', yakin: 'tinggi' }, { noDada: '2', jumlahX: '1', yakin: 'tinggi' }] });
   const potong = 'Berikut hasilnya:\n```json\n' + utuh.slice(0, utuh.indexOf('{"noDada":"2"') + 20);
   g.net.handler = () => ({ code: 200, body: { candidates: [{ content: { parts: [{ text: potong }] } }] } });
   const r = foto();
@@ -614,7 +616,7 @@ test('foto.baca: gangguan jaringan dicoba ulang sekali, pesan galat tidak memuat
   g.net.handler = () => {
     n += 1;
     if (n === 1) throw new Error('Address unavailable: https://api.cloudflare.com/client/v4/accounts/' + akun + '/ai/run/x');
-    return { code: 200, body: { success: true, result: { choices: [{ message: { content: JSON.stringify({ kualitas: 'jelas', baris: [{ noDada: '1', kotak: ['X'], yakin: 'tinggi' }] }) } }] } } };
+    return { code: 200, body: { success: true, result: { choices: [{ message: { content: JSON.stringify({ kualitas: 'jelas', baris: [{ noDada: '1', jumlahX: '1', yakin: 'tinggi' }] }) } }] } } };
   };
   const r = foto();
   assert.equal(r.ok, true, r.error);
@@ -666,7 +668,7 @@ test('foto.baca lewat Cloudflare Workers AI: dipilih otomatis bila token ada, ga
   const kirim = JSON.parse(call.opts.payload);
   assert.equal(kirim.messages[0].content[1].image_url.url, 'data:image/jpeg;base64,QUJD');
   assert.equal(kirim.response_format.type, 'json_schema');
-  assert.deepEqual(kirim.response_format.json_schema.schema.properties.baris.items.properties.putaran, { type: ['integer', 'null'] });
+  assert.deepEqual(kirim.response_format.json_schema.schema.properties.baris.items.properties.jumlahX, { type: 'string' });
   assert.equal(JSON.stringify(r).includes('token-cf-rahasia'), false);
 });
 

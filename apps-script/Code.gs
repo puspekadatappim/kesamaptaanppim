@@ -635,7 +635,7 @@ function aksesFoto_(kegiatanId, oleh) {
    Foto tidak disimpan di server. */
 const GEMINI_MODEL_BAWAAN = 'gemini-flash-latest';
 const CF_MODEL_BAWAAN = '@cf/google/gemma-4-26b-a4b-it';
-const CF_MAKS_TOKEN_KELUAR = 12000; // cukup untuk ±40 baris berikut salinan kotak; jawaban terpotong tidak bisa dibaca
+const CF_MAKS_TOKEN_KELUAR = 12000; // cukup untuk ±40 baris; jawaban terpotong tidak bisa dibaca
 const AI_COBA = 2; // gangguan jaringan sesaat (mis. "Address unavailable") dicoba ulang sekali
 const AI_JEDA_MS = 2000;
 const FOTO_MAKS_BASE64 = 7000000; // ±5 MB gambar
@@ -646,10 +646,10 @@ const FOTO_MIME = ['image/jpeg', 'image/png', 'image/webp'];
 
 const FOTO_ROMAWI = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
 const FOTO_ANGKA = ['putaran', 'lebih', 'pushUp', 'sitUp', 'shuttle'];
-const FOTO_KOTAK_PUTARAN = 6;
 const FOTO_KUALITAS = ['jelas', 'kurang'];
 // Kisaran umum di lapangan (nilai 100 push up/sit up sekitar 43, shuttle 15,9 dtk); di luar ini AI kemungkinan salah baca.
-const FOTO_WAJAR = { lariPutaran: [1, 6], lariLebih: [0, 599], pushUp: [5, 60], sitUp: [5, 60], shuttle: [13, 32] };
+// 6 putaran (3.600 m dalam 12 menit) hampir mustahil: biasanya AI ikut menghitung kotak yang hanya dilewati garis.
+const FOTO_WAJAR = { lariPutaran: [1, 5], lariLebih: [0, 599], pushUp: [5, 60], sitUp: [5, 60], shuttle: [13, 32] };
 
 /** Baca satu foto/halaman scan. Jenis, gelombang dan warna boleh kosong: AI membaca kop formulir (mode otomatis). */
 function bacaFoto_(req) {
@@ -743,26 +743,17 @@ function lebihFoto_(v) {
 }
 
 /** Baris mentah hasil AI yang sudah dibersihkan, agar bisa dicocokkan ulang tanpa memanggil AI lagi.
-    Putaran dihitung sendiri dari salinan 6 kotak (lebih andal daripada AI menghitung); bila berbeda dengan
-    angka putaran dari AI, baris ditandai selisih. */
+    Skema AI memakai nama kolom yang jelas (jumlahX, kelebihanJarak); nama lama (putaran, lebih) tetap diterima. */
+const FOTO_ALIAS = { putaran: 'jumlahX', lebih: 'kelebihanJarak' };
 function mentahFoto_(hasil) {
-  const tanda = (x) => String(x === null || x === undefined ? '' : x).trim();
-  const setrip = /^[-–—_.]+$/;
+  const ambil = (r, k) => (r[k] !== undefined && r[k] !== null && r[k] !== '' ? r[k] : r[FOTO_ALIAS[k]]);
   return (Array.isArray(hasil && hasil.baris) ? hasil.baris : []).slice(0, FOTO_MAKS_BARIS)
     .filter((r) => r && typeof r === 'object')
     .map((r) => {
       const o = { noDada: String(r.noDada === null || r.noDada === undefined ? '' : r.noDada).trim().slice(0, 10) };
-      FOTO_ANGKA.forEach((k) => { o[k] = k === 'lebih' ? lebihFoto_(r[k]) : angkaFoto_(r[k]); });
-      o.lebihTeks = String(r.lebihTeks || (typeof r.lebih === 'string' ? r.lebih : '')).trim().slice(0, 20);
-      o.selisih = r.selisih === true;
-      if (Array.isArray(r.kotak) && r.kotak.length) {
-        const kotak = r.kotak.slice(0, FOTO_KOTAK_PUTARAN).map(tanda);
-        if (kotak.some((x) => x !== '')) {
-          const hitung = kotak.filter((x) => x !== '' && !setrip.test(x)).length;
-          if (o.putaran !== null && o.putaran !== hitung) o.selisih = true;
-          o.putaran = hitung;
-        }
-      }
+      FOTO_ANGKA.forEach((k) => { o[k] = k === 'lebih' ? lebihFoto_(ambil(r, k)) : angkaFoto_(ambil(r, k)); });
+      const teks = ambil(r, 'lebih');
+      o.lebihTeks = String(r.lebihTeks || (typeof teks === 'string' ? teks : '')).trim().slice(0, 20);
       o.keterangan = String(r.keterangan || '').slice(0, 100);
       o.yakin = FOTO_YAKIN.indexOf(r.yakin) >= 0 ? r.yakin : 'rendah';
       return o;
@@ -824,25 +815,25 @@ function tebakKelompok_(kegiatanId, d, mentah) {
 
 /** Aturan baca tabel per jenis formulir (urutan kolom sesuai cetakan aplikasi). Kunci tanda X diberikan di awal. */
 function aturanFoto_(jenis) {
-  const a = 'FORMULIR A (lari 12 menit). Kolom dari kiri: NO DADA | NAMA TARUNA | JENIS KELAMIN (L/P, abaikan) | PUTARAN (6 kotak kecil) | KELEBIHAN JARAK | KETERANGAN | TTD.\n' +
-    'PENTING: satu tanda silang (X) = peserta sudah menyelesaikan 1 putaran (600 m). Tanda X ditulis tangan, kadang kecil, miring, atau melewati garis kotak; hitung jumlah tanda X-nya.\n' +
-    'Kotak sisanya dibiarkan kosong atau diberi SATU garis horizontal panjang dari X terakhir sampai ke kolom KELEBIHAN JARAK. Garis itu bukan putaran dan bukan isi kelebihan jarak.\n' +
-    'kotak = isi 6 kotak PUTARAN dari kiri ke kanan, satu item per kotak: "X", "-" untuk kotak yang dilewati garis, "" bila kosong. putaran = jumlah "X".\n' +
-    'lebih = angka di kolom KELEBIHAN JARAK: hampir selalu angka meter 3 digit 100-599 yang ditulis tangan (mis. "325", "460", "565"), ditulis sebagai DIGIT. ' +
-    'Pada tulisan tangan, angka 4 sering mirip huruf y atau Ч, 5 mirip S, 1 mirip l atau 7, 0 mirip o; tulis sebagai angka. ' +
-    'Angka itu sering ditulis tepat di ujung garis horizontal dari kolom PUTARAN: tetap baca angkanya. Kolom ini terisi pada hampir setiap baris peserta yang berlari; periksa SETIAP baris. ' +
-    'Bila angka dicoret dan ditulis ulang, pakai angka pengganti dan beri yakin "rendah". Jangan tertukar dengan kolom KETERANGAN.\n' +
-    'Baris yang namanya dicoret atau berketerangan SAKIT/IZIN: kotak kosong, putaran dan lebih null, salin keterangannya. Centang di kolom NAMA diabaikan.';
+  const a = 'FORMULIR A (lari 12 menit). Kolom dari kiri: NO DADA | NAMA TARUNA | JENIS KELAMIN (L/P, abaikan) | PUTARAN (6 kotak sempit) | KELEBIHAN JARAK | KETERANGAN | TTD.\n' +
+    'Cara testor mengisi: tiap putaran selesai (600 m) diberi satu huruf X di kotak PUTARAN, dari kiri. Setelah X terakhir testor menarik SATU garis horizontal ' +
+    'melewati kotak yang tersisa sampai ke kolom KELEBIHAN JARAK, lalu menulis angka meter di ujung garis.\n' +
+    'jumlahX = banyaknya huruf X di baris itu (biasanya 2 sampai 5). Itu BUKAN banyaknya kotak: kotak yang hanya dilewati garis atau kosong tidak dihitung. ' +
+    'X kadang besar, miring, atau bersambung dengan X baris atas/bawah sehingga tampak seperti jaring; hitung X milik baris itu saja.\n' +
+    'kelebihanJarak = angka tulisan tangan di kolom KELEBIHAN JARAK (di ujung kanan garis), mis. "325", "485", "320". Kolom ini terisi di hampir setiap baris peserta yang berlari: ' +
+    'salin digitnya walau ragu (beri yakin "rendah"); "" hanya bila kolom benar-benar kosong. Angka 4 sering mirip y atau Ч, 5 mirip S, 0 mirip o; tulis sebagai digit. ' +
+    'Bila angka ditimpa/dicoret lalu ditulis ulang, pakai angka pengganti dan beri yakin "rendah". Jangan tertukar dengan kolom KETERANGAN.\n' +
+    'Baris yang namanya dicoret atau berketerangan SAKIT/IZIN: jumlahX dan kelebihanJarak "", salin keterangannya. Centang di kolom NAMA diabaikan.';
   const b = 'FORMULIR B. Kolom dari kiri: NO DADA | NAMA TARUNA | PUSH UP | SIT UP | SHUTTLE RUN | KETERANGAN | TTD.\n' +
-    'pushUp = angka PUSH UP, sitUp = angka SIT UP (bilangan bulat, biasanya 10-60); shuttle = SHUTTLE RUN dalam detik (biasanya 14-30, koma = titik desimal).';
+    'pushUp = angka PUSH UP, sitUp = angka SIT UP (bilangan bulat, biasanya 10-60); shuttle = SHUTTLE RUN dalam detik (biasanya 14-30, koma = titik desimal). Tulis sebagai teks digit.';
   if (jenis === 'A') return a;
   if (jenis === 'B') return b;
-  return a + '\n' + b + '\nKolom milik formulir lain = null.';
+  return a + '\n' + b + '\nKolom milik formulir lain = "".';
 }
 
 function aturanUmumFoto_() {
   return 'Satu item "baris" untuk tiap baris yang punya nomor tercetak di kolom NO DADA. Baca baris demi baris, jangan menggeser angka ke baris lain.\n' +
-    'Angka dicoret lalu ditulis ulang: pakai yang terakhir. Sel kosong atau tidak terbaca = null; jangan menebak.\n' +
+    'Angka dicoret lalu ditulis ulang: pakai yang terakhir. Sel kosong = "". Tulisan yang sulit dibaca tetap disalin sebaik mungkin dengan yakin "rendah"; jangan mengarang angka untuk sel kosong.\n' +
     'yakin: "tinggi" HANYA bila setiap digit di baris itu terbaca tanpa ragu; "sedang" bila ada digit yang mirip angka lain (1/7, 3/8, 5/6, 0/6); "rendah" bila meragukan.\n' +
     'kualitas = "kurang" bila gambar buram, gelap, silau, miring, terpotong, atau banyak tulisan sulit dibaca, dan sebutkan alasannya singkat di "masalah"; selain itu "jelas".\n' +
     'keterangan = isi kolom KETERANGAN singkat. Abaikan NAMA, TTD, kop surat, dan catatan cetak.';
@@ -885,13 +876,10 @@ function promptFoto_(jenis, gel, warna, kelompok) {
 function skemaFoto_(jenis, gaya) {
   const json = gaya === 'json';
   const t = (tipe) => (json ? tipe.toLowerCase() : tipe);
-  const boleh = (tipe) => (json ? { type: [t(tipe), 'null'] } : { type: tipe, nullable: true });
-  const kolomA = {
-    kotak: { type: t('ARRAY'), items: { type: t('STRING') } },
-    putaran: boleh('INTEGER'),
-    lebih: boleh('STRING'),
-  };
-  const kolomB = { pushUp: boleh('INTEGER'), sitUp: boleh('INTEGER'), shuttle: boleh('NUMBER') };
+  // Semua kolom nilai berupa teks WAJIB ("" bila kosong): kolom opsional/nullable sering dilewati model sehingga kelebihan jarak selalu kosong.
+  const teks = { type: t('STRING') };
+  const kolomA = { jumlahX: teks, kelebihanJarak: teks };
+  const kolomB = { pushUp: teks, sitUp: teks, shuttle: teks };
   const nilai = jenis === 'A' ? kolomA : jenis === 'B' ? kolomB : Object.assign({}, kolomA, kolomB);
   const kepala = jenis ? {} : {
     kepala: {
@@ -912,7 +900,7 @@ function skemaFoto_(jenis, gaya) {
             keterangan: { type: t('STRING') },
             yakin: { type: t('STRING'), enum: FOTO_YAKIN },
           }),
-          required: ['noDada', 'yakin'],
+          required: ['noDada'].concat(Object.keys(nilai), ['keterangan', 'yakin']),
         },
       },
       catatan: { type: t('STRING') },
@@ -1076,7 +1064,6 @@ function cocokkanFoto_(jenis, kelompok, hasil) {
       const w = FOTO_WAJAR[field];
       if (w && (nilai[field] < w[0] || nilai[field] > w[1])) ragu.push(field);
     });
-    if (r.selisih && ragu.indexOf('lariPutaran') < 0) ragu.push('lariPutaran');
     const lebihTeks = jenis === 'A' ? String(r.lebihTeks || '') : '';
     if (lebihTeks && nilai.lariLebih === undefined && salah.indexOf('lariLebih') < 0 && ragu.indexOf('lariLebih') < 0) ragu.push('lariLebih');
     let yakin = FOTO_YAKIN.indexOf(r.yakin) >= 0 ? r.yakin : 'rendah';

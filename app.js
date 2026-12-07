@@ -1811,7 +1811,7 @@ function pilihKelompokHtml(d) {
     `<select data-k="warna" aria-label="Warna"><option value="">Warna?</option>${opsi(warnaFoto(gel), d.warna || '')}</select>` +
     `<button type="button" data-aksi="cocok">Cocokkan</button></div>`;
 }
-const FOTO_RAGU = { lariPutaran: 'hitungan kotak X berbeda / di luar 1–6', lariLebih: 'di luar 0–599 m', pushUp: 'di luar kisaran umum 5–60', sitUp: 'di luar kisaran umum 5–60', shuttle: 'di luar kisaran umum 13–32 dtk' };
+const FOTO_RAGU = { lariPutaran: 'di luar 1–5 (jangan hitung kotak yang hanya dilewati garis)', lariLebih: 'di luar 0–599 m', pushUp: 'di luar kisaran umum 5–60', sitUp: 'di luar kisaran umum 5–60', shuttle: 'di luar kisaran umum 13–32 dtk' };
 function tabelHasilHtml(h, kurangJelas) {
   const kolom = FOTO_KOLOM[h.jenis];
   const baris = h.baris.map((r) => {
