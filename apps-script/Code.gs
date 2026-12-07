@@ -1170,7 +1170,9 @@ function panggilOpenAi_(ai, prompt, mime, data, skema, coba) {
   }
   const pilihan = (body.choices || [])[0] || {};
   const isi = (pilihan.message || {}).content;
-  return isi && typeof isi === 'object' ? isi : jsonDariTeks_(isi);
+  if (isi && typeof isi === 'object') return isi;
+  // Model penalaran (mis. Qwen) bisa menaruh <think>…</think> sebelum JSON; buang agar kurung kurawal di dalamnya tidak terbaca.
+  return jsonDariTeks_(String(isi || '').replace(/<think>[\s\S]*?(<\/think>|$)/gi, ''));
 }
 
 /** Cocokkan baris hasil AI dengan peserta kelompok lewat nomor dada; nilai di luar batas ditandai, tidak disimpan. */

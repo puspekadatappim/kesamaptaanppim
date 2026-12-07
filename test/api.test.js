@@ -715,6 +715,8 @@ test('foto.baca: kuota harian Cloudflare melompati model Cloudflare kedua, lalu 
   assert.equal(r2.ok, true, r2.error);
   assert.equal(r2.data.cadangan, false);
   assert.equal(JSON.parse(g.net.calls[0].opts.payload).model, 'qwen/qwen3.6-27b');
+  g.net.handler = () => ({ code: 200, body: { choices: [{ message: { content: '<think>kolom {putaran} dulu…</think>\n' + isi } }] } });
+  assert.deepEqual(foto().data.baris[0].nilai, { lariPutaran: 4, lariLebih: 485 }, 'blok <think> model penalaran dibuang');
   g.net.handler = () => ({ code: 404, body: { error: { message: 'model not found' } } });
   g.props.set('AI_CADANGAN', 'tidak');
   assert.match(foto().error, /GROQ_MODEL/);
