@@ -681,6 +681,45 @@ test('foto.baca: semua AI gagal dilaporkan bersama; semua kena limit jadi busy; 
   assert.equal(g.net.calls.length - sebelum, 2, 'tanpa cadangan: satu AI, 5xx dicoba ulang sekali');
 });
 
+test('foto.baca: kuota harian Cloudflare melompati model Cloudflare kedua, lalu Groq dan GitHub Models (format OpenAI) dipakai', () => {
+  const { g, foto } = siapFoto();
+  g.props.set('CF_ACCOUNT_ID', 'a'.repeat(32));
+  g.props.set('CF_API_TOKEN', 't');
+  g.props.set('CF_MODEL_CADANGAN', '@cf/meta/llama-4-scout-17b-16e-instruct');
+  g.props.set('GROQ_API_KEY', 'gq');
+  g.props.set('GITHUB_MODELS_TOKEN', 'gh');
+  const isi = JSON.stringify({ kualitas: 'jelas', baris: [{ noDada: '2', jumlahX: '4', kelebihanJarak: '485', keterangan: '', yakin: 'sedang' }] });
+  let groqLimit = true;
+  g.net.handler = (url) => {
+    if (url.includes('cloudflare')) return { code: 429, body: { success: false, errors: [{ code: 3036, message: 'AiError: you have used up your daily free allocation of 10,000 neurons' }] } };
+    if (url.includes('groq')) return groqLimit ? { code: 429, body: { error: { message: 'rate limit' } } } : { code: 200, body: { choices: [{ message: { content: isi } }] } };
+    return { code: 200, body: { choices: [{ message: { content: '```json\n' + isi + '\n```' } }] } };
+  };
+  const r = foto();
+  assert.equal(r.ok, true, r.error);
+  assert.match(r.data.ai, /^GitHub Models/);
+  assert.deepEqual(r.data.baris[0].nilai, { lariPutaran: 4, lariLebih: 485 });
+  const host = g.net.calls.map((c) => (c.url.includes('cloudflare') ? 'cf' : c.url.includes('groq') ? 'groq' : 'github'));
+  assert.deepEqual(host, ['cf', 'groq', 'github'], 'model Cloudflare kedua dilewati karena kuota per akun');
+  const kirim = JSON.parse(g.net.calls[2].opts.payload);
+  assert.equal(kirim.model, 'openai/gpt-4.1-mini');
+  assert.deepEqual(kirim.response_format, { type: 'json_object' });
+  assert.match(kirim.messages[0].content[0].text, /JSON Schema/);
+  assert.match(kirim.messages[0].content[1].image_url.url, /^data:image\/jpeg;base64,/);
+  assert.equal(g.net.calls[2].opts.headers.Authorization, 'Bearer gh');
+  g.props.set('AI_PENYEDIA', 'groq');
+  g.props.set('GROQ_MODEL', 'qwen/qwen3.6-27b');
+  groqLimit = false;
+  g.net.calls.length = 0;
+  const r2 = foto();
+  assert.equal(r2.ok, true, r2.error);
+  assert.equal(r2.data.cadangan, false);
+  assert.equal(JSON.parse(g.net.calls[0].opts.payload).model, 'qwen/qwen3.6-27b');
+  g.net.handler = () => ({ code: 404, body: { error: { message: 'model not found' } } });
+  g.props.set('AI_CADANGAN', 'tidak');
+  assert.match(foto().error, /GROQ_MODEL/);
+});
+
 test('simpan dari foto: log ditandai dan oleh diisi testor kelompok yang valid', () => {
   const { g, admin, keg, add } = siapFoto();
   const t = admin('testor.add', { kegiatanId: keg.id, rows: [{ nama: 'Budi', nip: '1', pos: 'A', warna: 'Merah' }, { nama: 'Sri', nip: '2', pos: 'B1', warna: 'Merah' }] }).data;

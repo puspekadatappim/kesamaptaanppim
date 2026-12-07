@@ -635,6 +635,15 @@ function aksesFoto_(kegiatanId, oleh) {
    Foto tidak disimpan di server. */
 const GEMINI_MODEL_BAWAAN = 'gemini-flash-latest';
 const CF_MODEL_BAWAAN = '@cf/google/gemma-4-26b-a4b-it';
+/* Penyedia berformat OpenAI (chat/completions + image_url). Nama model bisa diganti lewat Properti skrip bila penyedia
+   memensiunkan model: GROQ_MODEL, GITHUB_MODEL. */
+const OPENAI_KOMPATIBEL = {
+  groq: { judul: 'Groq', url: 'https://api.groq.com/openai/v1/chat/completions', kunci: 'GROQ_API_KEY', model: 'GROQ_MODEL',
+    bawaan: 'meta-llama/llama-4-scout-17b-16e-instruct', maksToken: 8000 },
+  github: { judul: 'GitHub Models', url: 'https://models.github.ai/inference/chat/completions', kunci: 'GITHUB_MODELS_TOKEN', model: 'GITHUB_MODEL',
+    bawaan: 'openai/gpt-4.1-mini', maksToken: 4000 }, // tingkat gratis GitHub Models membatasi keluaran ±4.000 token
+};
+const AI_URUTAN = ['cloudflare', 'groq', 'github', 'gemini'];
 const CF_MAKS_TOKEN_KELUAR = 12000; // cukup untuk ±40 baris; jawaban terpotong tidak bisa dibaca
 const AI_COBA = 2; // gangguan jaringan sesaat (mis. "Address unavailable") dicoba ulang sekali bila tidak ada AI cadangan
 const AI_JEDA_MS = 2000;
@@ -693,15 +702,17 @@ function bacaDenganAi_(daftar, prompt, mime, gambar, jenisSkema) {
   const urut = daftar.filter((ai) => !cache.get(ai.kunci)).concat(daftar.filter((ai) => cache.get(ai.kunci)));
   const mulai = Date.now();
   const galat = [];
+  const habis = [];
   for (let i = 0; i < urut.length; i++) {
     const ai = urut[i];
+    if (habis.indexOf(ai.nama) >= 0) continue;
     if (i > 0 && Date.now() - mulai > AI_BATAS_MS) break;
     const t0 = Date.now();
     try {
       const coba = urut.length > 1 ? 1 : AI_COBA;
-      const hasil = ai.nama === 'cloudflare'
-        ? panggilCloudflare_(ai, prompt, mime, gambar, skemaFoto_(jenisSkema, 'json'), coba)
-        : panggilGemini_(ai.key, ai.model, prompt, mime, gambar, skemaFoto_(jenisSkema, 'gemini'), coba);
+      const hasil = ai.nama === 'cloudflare' ? panggilCloudflare_(ai, prompt, mime, gambar, skemaFoto_(jenisSkema, 'json'), coba)
+        : ai.nama === 'gemini' ? panggilGemini_(ai.key, ai.model, prompt, mime, gambar, skemaFoto_(jenisSkema, 'gemini'), coba)
+        : panggilOpenAi_(ai, prompt, mime, gambar, skemaFoto_(jenisSkema, 'json'), coba);
       if (Date.now() - t0 > AI_LAMA_MS && urut.length > 1) cache.put(ai.kunci, 'lambat', AI_ISTIRAHAT_DTK);
       return { hasil: hasil, label: ai.label, cadangan: ai !== daftar[0] };
     } catch (e) {
@@ -709,6 +720,7 @@ function bacaDenganAi_(daftar, prompt, mime, gambar, jenisSkema) {
       console.error('AI ' + ai.label + ' gagal: ' + pesan);
       galat.push({ label: ai.label, code: (e && e.code) || 'ai', pesan: pesan });
       if (urut.length > 1) cache.put(ai.kunci, 'gagal', AI_ISTIRAHAT_DTK);
+      if (e && e.kuotaAkun) habis.push(ai.nama); // kuota harian per akun: model lain di akun yang sama pasti ikut ditolak
     }
   }
   if (galat.length === 1) throw fail_(galat[0].code, galat[0].pesan);
@@ -897,25 +909,34 @@ function aiDari_(props, nama, model) {
     const m = String(model || props.getProperty('GEMINI_MODEL') || GEMINI_MODEL_BAWAAN).trim();
     return { nama: nama, key: key, model: m, label: 'Gemini ' + m, kunci: 'ai_istirahat_gm_' + m.replace(/[^A-Za-z0-9]/g, '_').slice(0, 80) };
   }
+  const o = OPENAI_KOMPATIBEL[nama];
+  if (o) {
+    const token = String(props.getProperty(o.kunci) || '').trim();
+    if (!token) return null;
+    const m = String(model || props.getProperty(o.model) || o.bawaan).trim();
+    return { nama: nama, token: token, model: m, url: o.url, maksToken: o.maksToken, label: o.judul + ' ' + m.split('/').pop(),
+      kunci: 'ai_istirahat_' + nama + '_' + m.replace(/[^A-Za-z0-9]/g, '_').slice(0, 80) };
+  }
   return null;
 }
 
-/** Urutan AI: AI_PENYEDIA dulu, lalu cadangan. AI_CADANGAN (mis. "gemini") mengatur cadangan; bila kosong, semua penyedia
-    lain yang kuncinya terisi dipakai otomatis. CF_MODEL_CADANGAN / GEMINI_MODEL_CADANGAN menambah model kedua di penyedia sama. */
+/** Urutan AI: AI_PENYEDIA dulu, lalu cadangan. AI_CADANGAN (mis. "groq,github,gemini") mengatur cadangan; bila kosong, semua
+    penyedia lain yang kuncinya terisi dipakai otomatis dengan urutan Cloudflare, Groq, GitHub Models, Gemini. CF_MODEL_CADANGAN / GEMINI_MODEL_CADANGAN menambah model kedua di penyedia sama. */
 function daftarAi_() {
   const props = PropertiesService.getScriptProperties();
   const pilih = String(props.getProperty('AI_PENYEDIA') || '').trim().toLowerCase();
   const utama = pilih || (props.getProperty('CF_API_TOKEN') ? 'cloudflare' : 'gemini');
-  if (utama !== 'cloudflare' && utama !== 'gemini') throw fail_('setup', 'AI_PENYEDIA harus "cloudflare" atau "gemini".');
-  const lain = utama === 'cloudflare' ? 'gemini' : 'cloudflare';
+  if (AI_URUTAN.indexOf(utama) < 0) throw fail_('setup', 'AI_PENYEDIA harus salah satu dari: ' + AI_URUTAN.join(', ') + '.');
+  const lain = AI_URUTAN.filter((x) => x !== utama).join(',');
   const cadangan = String(props.getProperty('AI_CADANGAN') || lain).toLowerCase().split(/[\s,;]+/)
-    .filter((x) => x === 'cloudflare' || x === 'gemini');
+    .filter((x) => AI_URUTAN.indexOf(x) >= 0);
   const daftar = [];
   const tambah = (ai) => { if (ai && !daftar.some((x) => x.kunci === ai.kunci)) daftar.push(ai); };
   tambah(aiDari_(props, utama));
   if (!daftar.length) {
     throw fail_('setup', utama === 'cloudflare'
       ? 'Cloudflare belum diatur. Isi CF_ACCOUNT_ID dan CF_API_TOKEN di Apps Script: Setelan proyek > Properti skrip.'
+      : OPENAI_KOMPATIBEL[utama] ? 'Isi ' + OPENAI_KOMPATIBEL[utama].kunci + ' di Apps Script: Setelan proyek > Properti skrip.'
       : 'Kunci AI belum diatur. Isi CF_ACCOUNT_ID dan CF_API_TOKEN (Cloudflare, gratis) atau GEMINI_API_KEY di Apps Script: Setelan proyek > Properti skrip.');
   }
   const modelKedua = (nama) => props.getProperty(nama === 'cloudflare' ? 'CF_MODEL_CADANGAN' : 'GEMINI_MODEL_CADANGAN');
@@ -1066,7 +1087,11 @@ function panggilCloudflare_(ai, prompt, mime, data, skema, coba) {
     const galat = (body.errors || [])[0] || {};
     const pesan = String(galat.message || 'HTTP ' + code).slice(0, 160);
     console.error('Cloudflare AI gagal ' + code + ' (' + galat.code + '): ' + pesan);
-    if (galat.code === 3036) throw fail_('busy', 'Kuota gratis harian Cloudflare (10.000 neuron) sudah habis. Coba lagi besok setelah pukul 07.00 WIB, atau input manual.');
+    if (galat.code === 3036 || /daily free allocation|neurons/i.test(pesan)) {
+      const e = fail_('busy', 'Kuota gratis harian Cloudflare (10.000 neuron) sudah habis. Coba lagi besok setelah pukul 07.00 WIB, atau input manual.');
+      e.kuotaAkun = true;
+      throw e;
+    }
     if (galat.code === 5035) throw fail_('ai', 'Model ' + ai.model + ' hanya untuk akun Cloudflare berbayar. Kosongkan CF_MODEL untuk memakai model gratis bawaan.');
     if (code === 429) throw fail_('busy', 'Server AI Cloudflare sedang penuh. Coba lagi sebentar.');
     if (code === 413) throw fail_('bad_request', 'Foto terlalu besar untuk Cloudflare. Foto ulang dengan jarak sedikit lebih jauh.');
@@ -1105,6 +1130,47 @@ function panggilGemini_(key, model, prompt, mime, data, skema, coba) {
   }
   const kandidat = (body.candidates || [])[0] || {};
   return jsonDariTeks_(((kandidat.content || {}).parts || []).map((x) => x.text || '').join(''));
+}
+
+/** Groq / GitHub Models (format OpenAI). Mode JSON umum (json_object) dipakai karena tidak semua model menerima json_schema;
+    bentuk jawaban dijelaskan lewat skema di prompt. */
+function panggilOpenAi_(ai, prompt, mime, data, skema, coba) {
+  if (!/^[A-Za-z0-9._:\/-]+$/.test(ai.model)) throw fail_('setup', 'Nama model ' + ai.label + ' tidak valid.');
+  const judul = OPENAI_KOMPATIBEL[ai.nama].judul;
+  const res = ambilAi_(ai.url, {
+    method: 'post',
+    contentType: 'application/json',
+    headers: { Authorization: 'Bearer ' + ai.token },
+    muteHttpExceptions: true,
+    payload: JSON.stringify({
+      model: ai.model,
+      messages: [{ role: 'user', content: [
+        { type: 'text', text: prompt + '\nJawab HANYA dengan satu objek JSON valid sesuai JSON Schema berikut; semua kolom wajib ada:\n' + JSON.stringify(skema) },
+        { type: 'image_url', image_url: { url: 'data:' + mime + ';base64,' + data } },
+      ] }],
+      response_format: { type: 'json_object' },
+      temperature: 0,
+      max_tokens: ai.maksToken,
+    }),
+  }, judul, coba);
+  const code = res.getResponseCode();
+  let body = {};
+  try { body = JSON.parse(res.getContentText()); } catch (e) { body = {}; }
+  if (code !== 200) {
+    const g = body.error || {};
+    const pesan = String(g.message || (typeof body.error === 'string' ? body.error : '') || 'HTTP ' + code).slice(0, 160);
+    console.error(judul + ' gagal ' + code + ': ' + pesan);
+    const prop = OPENAI_KOMPATIBEL[ai.nama];
+    if (code === 429) throw fail_('busy', 'Limit ' + judul + ' tercapai. Coba lagi sebentar.');
+    if (code === 401 || code === 403) throw fail_('ai', judul + ' menolak token (periksa ' + prop.kunci + '): ' + pesan);
+    if (code === 404) throw fail_('ai', 'Model ' + ai.model + ' tidak ada di ' + judul + '. Isi ' + prop.model + ' dengan model yang bisa membaca gambar.');
+    if (code === 413) throw fail_('bad_request', 'Foto terlalu besar untuk ' + judul + '.');
+    if (code >= 400 && code < 500) throw fail_('ai', judul + ' menolak permintaan: ' + pesan);
+    throw fail_('ai', 'Layanan ' + judul + ' sedang bermasalah.');
+  }
+  const pilihan = (body.choices || [])[0] || {};
+  const isi = (pilihan.message || {}).content;
+  return isi && typeof isi === 'object' ? isi : jsonDariTeks_(isi);
 }
 
 /** Cocokkan baris hasil AI dengan peserta kelompok lewat nomor dada; nilai di luar batas ditandai, tidak disimpan. */
@@ -1152,7 +1218,12 @@ function cekAI() {
   daftarAi_().forEach((ai, i) => {
     let res;
     try {
-      res = ai.nama === 'cloudflare'
+      res = OPENAI_KOMPATIBEL[ai.nama]
+      ? UrlFetchApp.fetch(ai.url, {
+        method: 'post', contentType: 'application/json', headers: { Authorization: 'Bearer ' + ai.token }, muteHttpExceptions: true,
+        payload: JSON.stringify({ model: ai.model, messages: [{ role: 'user', content: teks }], max_tokens: 64 }),
+      })
+      : ai.nama === 'cloudflare'
       ? UrlFetchApp.fetch(urlCloudflare_(ai), {
         method: 'post', contentType: 'application/json', headers: { Authorization: 'Bearer ' + ai.token }, muteHttpExceptions: true,
         payload: JSON.stringify({ messages: [{ role: 'user', content: teks }], max_completion_tokens: 64 }),
