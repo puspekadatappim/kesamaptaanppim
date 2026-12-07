@@ -1237,9 +1237,27 @@ function cekAI() {
       return;
     }
     Logger.log((i ? 'CADANGAN ' + i : 'UTAMA') + ' ' + ai.label + ' menjawab HTTP ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 200));
+    if (res.getResponseCode() === 404 && OPENAI_KOMPATIBEL[ai.nama]) logModelOpenAi_(ai);
     if (i === 0) kode = res.getResponseCode();
   });
   return kode;
+}
+
+/** Model salah/dipensiunkan: tampilkan daftar model yang tersedia di akun itu agar admin bisa memilih nama untuk GROQ_MODEL/GITHUB_MODEL. */
+function logModelOpenAi_(ai) {
+  const o = OPENAI_KOMPATIBEL[ai.nama];
+  const url = ai.nama === 'github' ? 'https://models.github.ai/catalog/models' : o.url.replace(/chat\/completions$/, 'models');
+  try {
+    const res = UrlFetchApp.fetch(url, { headers: { Authorization: 'Bearer ' + ai.token }, muteHttpExceptions: true });
+    const body = JSON.parse(res.getContentText());
+    const daftar = (Array.isArray(body) ? body : body.data || []).map((m) => {
+      const masuk = m.supported_input_modalities || m.input_modalities || (m.architecture && m.architecture.input_modalities) || [];
+      return String(m.id) + (masuk.indexOf('image') >= 0 ? ' [gambar]' : '');
+    });
+    Logger.log('   Model tersedia di ' + o.judul + ' (isi ' + o.model + ' dengan model yang bisa membaca gambar): ' + daftar.join(', '));
+  } catch (e) {
+    Logger.log('   Daftar model ' + o.judul + ' tidak bisa diambil.');
+  }
 }
 
 /** Nama lama, tetap ada agar petunjuk sebelumnya masih berlaku. */
