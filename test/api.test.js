@@ -480,8 +480,44 @@ test('foto.baca: model bisa diganti, galat Gemini diterjemahkan, input foto diva
   assert.equal(foto().code, 'ai');
   assert.equal(foto({ mime: 'text/html' }).code, 'bad_request');
   assert.equal(foto({ gambar: '<script>' }).code, 'bad_request');
-  assert.equal(foto({ jenis: 'C' }).code, 'bad_request');
   assert.equal(foto({ warna: 'Kuning' }).code, 'not_found');
+});
+
+test('foto.baca otomatis: jenis, gelombang romawi dan warna dibaca dari kop, nama tidak dikirim', () => {
+  const { g, add, foto, jawab } = siapFoto();
+  g.props.set('GEMINI_API_KEY', 'k');
+  jawab({ kepala: { jenis: '"A"', gelombang: 'I', warna: 'MERAH' }, baris: [{ noDada: '1', putaran: 4, lebih: 50, pushUp: null, yakin: 'tinggi' }] });
+  const r = foto({ jenis: '', gelombang: '', warna: '' });
+  assert.equal(r.ok, true, r.error);
+  assert.deepEqual(r.data.deteksi, { jenis: 'A', gelombang: '1', warna: 'Merah' });
+  assert.equal(r.data.baris[0].pesertaId, add[0].id);
+  assert.deepEqual(r.data.baris[0].nilai, { lariPutaran: 4, lariLebih: 50 });
+  assert.equal(r.data.mentah.length, 1);
+  const kirim = JSON.parse(g.net.calls[0].opts.payload);
+  assert.match(kirim.contents[0].parts[0].text, /GELOMBANG: <angka romawi>/);
+  assert.equal(kirim.contents[0].parts[0].text.includes('ACHMAD'), false);
+  assert.ok(kirim.generationConfig.responseSchema.properties.kepala, 'skema otomatis memuat kepala');
+});
+
+test('foto.baca otomatis: kop tak terbaca ditebak dari nomor dada, bila ragu admin memilih lalu foto.cocokkan', () => {
+  const { g, admin, keg, add, foto, jawab } = siapFoto();
+  g.props.set('GEMINI_API_KEY', 'k');
+  jawab({ kepala: { jenis: '', gelombang: '', warna: '' }, baris: [{ noDada: '1', pushUp: 30, sitUp: 35, shuttle: '17,5', yakin: 'sedang' }, { noDada: '2', pushUp: 25, yakin: 'tinggi' }] });
+  const r = foto({ jenis: '', gelombang: '', warna: '' });
+  assert.equal(r.ok, true, r.error);
+  assert.deepEqual(r.data.deteksi, { jenis: 'B', gelombang: '1', warna: 'Merah' }, 'jenis dari kolom terisi, kelompok dari nomor dada');
+  assert.deepEqual(r.data.baris[0].nilai, { pushUp: 30, sitUp: 35, shuttle: 17.5 });
+  jawab({ kepala: { jenis: 'B', gelombang: '', warna: '' }, baris: [{ noDada: '99', pushUp: 30, yakin: 'sedang' }] });
+  const ragu = foto({ jenis: '', gelombang: '', warna: '' }).data;
+  assert.equal(ragu.perluPilih, true);
+  assert.match(ragu.pesan, /gelombang, warna/);
+  const ulang = admin('foto.cocokkan', { kegiatanId: keg.id, jenis: 'B', gelombang: 'I', warna: 'merah', mentah: [{ noDada: '2', pushUp: 41, yakin: 'tinggi' }, { noDada: '<b>', pushUp: 'x' }] });
+  assert.equal(ulang.ok, true, ulang.error);
+  assert.equal(ulang.data.baris[0].pesertaId, add[1].id);
+  assert.deepEqual(ulang.data.baris[0].nilai, { pushUp: 41 });
+  assert.deepEqual(ulang.data.asing, ['<b>']);
+  assert.equal(g.net.calls.length, 2, 'cocokkan ulang tanpa memanggil AI');
+  assert.equal(g.post({ action: 'foto.cocokkan', pin: keg.pinTestor, kegiatanId: keg.id }).code, 'forbidden');
 });
 
 test('simpan dari foto: log ditandai dan oleh diisi testor kelompok yang valid', () => {

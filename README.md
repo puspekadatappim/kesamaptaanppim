@@ -38,6 +38,7 @@ Pilih salah satu penyedia; kunci hanya disimpan di **Setelan proyek → Properti
 
 **Cloudflare Workers AI (gratis, disarankan)**: kuota 10.000 neuron per hari (cukup untuk ratusan foto), direset pukul 07.00 WIB;
 Cloudflare tidak menyimpan foto dan tidak memakainya untuk melatih AI.
+PDF hasil scan dirender menjadi gambar di browser memakai pdf.js (Mozilla, Apache-2.0) yang disimpan di `assets/pdfjs/`, jadi tidak bergantung pada CDN.
 1. Daftar akun gratis di [dash.cloudflare.com](https://dash.cloudflare.com/sign-up/workers-and-pages) (tidak perlu kartu kredit).
 2. Buka **AI → Workers AI → Use REST API**: pilih **Create a Workers AI API Token**, salin tokennya; salin juga **Account ID**.
 3. Isi Properti skrip `CF_ACCOUNT_ID` dan `CF_API_TOKEN`. Opsional `CF_MODEL` (bawaan `@cf/google/gemma-4-26b-a4b-it`;
@@ -87,10 +88,16 @@ Lalu terapkan versi baru deployment (lihat *Memperbarui*).
 5. Testor mencatat di HP (Garjas A: putaran + kelebihan jarak; Garjas B: pilih pos).
 6. Setelah semua pos selesai, admin menekan **Nyatakan kegiatan selesai** di tab Lembar Peserta: input testor dikunci server dan
    lembar baru dibuat (selama tes berlangsung lembar tidak dibuat agar aplikasi ringan; admin bisa *Buka kembali* untuk koreksi).
-7. Bila ada pos yang memakai formulir kertas (misalnya jaringan putus), admin membuka **Dashboard → Input nilai dari foto formulir manual**:
-   pilih formulir A/B, gelombang, dan warna, ambil foto lembar, lalu **Baca dengan AI**. Hasil tampil berdampingan dengan nilai di sistem;
-   baris yang meragukan atau di luar batas tidak dicentang otomatis. Admin memeriksa dan mengoreksi, lalu **Simpan yang dicentang**.
-   Simpanan tercatat di sheet Log sebagai *Admin (foto formulir)*, dan kolom seleksior memakai testor kelompok itu. Foto tidak disimpan.
+7. Bila ada pos yang memakai formulir kertas (misalnya jaringan putus), admin membuka **Dashboard → Input nilai dari formulir manual**:
+   tekan **Kamera** (kamera terbuka di dalam halaman; bisa memotret beberapa lembar berturut-turut) atau **Unggah foto / PDF**
+   (beberapa gambar sekaligus, atau PDF hasil scan: tiap halaman, maksimal 30, dibaca sebagai satu lembar). Tidak perlu memilih apa pun:
+   AI membaca kop formulir (jenis A/B, *GELOMBANG* angka romawi, *WARNA NO. DADA*) lalu angkanya, berurutan per lembar.
+   Bila kop tidak terbaca, kelompok ditebak dari nomor dada; bila masih ragu, kartu lembar itu meminta admin memilih kelompok lalu
+   **Cocokkan** (tanpa memanggil AI lagi). Pilihan manual di *Kop tidak terbaca? Tetapkan manual* berlaku untuk lembar berikutnya.
+   Hasil tampil berdampingan dengan nilai di sistem; baris yang meragukan atau di luar batas tidak dicentang otomatis. Admin memeriksa
+   (ketuk gambar untuk memperbesar) dan mengoreksi, lalu **Simpan yang dicentang** per lembar atau **Simpan semua yang siap**.
+   Simpanan tercatat di sheet Log sebagai *Admin (foto formulir)*, dan kolom seleksior memakai testor kelompok itu. Foto/PDF tidak disimpan.
+   AI tidak punya memori antar-lembar; yang dipakai adalah template tetap formulir aplikasi ini (prompt ringkas) agar hemat token.
 8. Admin mencetak lembar, atau **Export arsip semua peserta** (satu file HTML berisi seluruh lembar dan TTD, bisa dicetak ke PDF), dan per peserta dan mengunduh rekap CSV.
 
 ## Siapa mengetes siapa

@@ -1584,92 +1584,164 @@ function ringkasNomor(list) {
   });
   return [...rentang.map(([x, y]) => (x === y ? String(x) : `${x}–${y}`)), ...lain].join(', ');
 }
-/* ---------- input nilai dari foto formulir manual (dibaca Gemini lewat Apps Script) ----------
-   Foto dikecilkan di HP agar ringan dikirim lewat jaringan lapangan; hasil AI selalu diperiksa admin sebelum disimpan. */
+/* ---------- input nilai dari foto/scan formulir manual (dibaca AI lewat Apps Script) ----------
+   Tiap foto atau halaman PDF menjadi satu kartu antrean, dibaca berurutan. AI membaca kop (jenis, gelombang, warna)
+   sendiri; admin memeriksa angka lalu menyimpan. Gambar dikecilkan di HP agar ringan dikirim lewat jaringan lapangan. */
 const FOTO_MAKS_SISI = 2000;
 const FOTO_KUALITAS = 0.85;
 const FOTO_TIMEOUT_MS = 150000;
+const FOTO_MAKS_HALAMAN = 30;
+/* pdf.js 3.11.174 (Apache-2.0) disimpan di repo agar tidak bergantung pada CDN; dimuat hanya saat ada PDF. */
+const PDFJS_URL = 'assets/pdfjs/pdf.min.js';
+const PDFJS_WORKER = 'assets/pdfjs/pdf.worker.min.js';
 const FOTO_KOLOM = {
   A: [['lariPutaran', 'Putaran', true], ['lariLebih', 'Lebih (m)', true]],
   B: [['pushUp', 'Push up', true], ['sitUp', 'Sit up', true], ['shuttle', 'Shuttle (dtk)', false]],
 };
 const FOTO_POS = { A: ['A'], B: ['B1', 'B2', 'B3'] };
-const FOTO = { gambar: '', hasil: null };
+const FOTO_STATUS = { antri: 'Menunggu giliran', baca: 'AI sedang membaca…', ok: 'Siap diperiksa', pilih: 'Pilih kelompok', gagal: 'Gagal dibaca', tersimpan: 'Tersimpan' };
+const FOTO_BERHENTI = ['setup', 'auth', 'busy', 'forbidden'];
+const FOTO = { item: [], jalan: false, n: 0, stream: null, jepret: 0 };
 const fotoMsg = (t) => { $('#foto-msg').textContent = t; };
+const fotoItem = (id) => FOTO.item.find((x) => x.id === id);
+/** Ada kamera terbuka atau hasil foto yang belum disimpan: halaman jangan dimuat ulang otomatis. */
+const fotoSibuk = () => Boolean($('#kamera') && $('#kamera').open) || FOTO.item.some((x) => x.status !== 'tersimpan');
+const gelFoto = () => uniq(semua().filter((p) => p.gelombang && p.warna).map((p) => String(p.gelombang))).sort(natural);
+const warnaFoto = (gel) => G.WARNA_DADA.filter((w) => semua().some((p) => (!gel || String(p.gelombang) === gel) && p.warna === w));
+const opsi = (list, cur, label = (x) => x) => list.map((v) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(label(v))}</option>`).join('');
 function isiWarnaFoto() {
   const war = $('#foto-warna');
   if (!war || document.activeElement === war) return;
-  const gel = $('#foto-gel').value;
   const cur = war.value;
-  const ada = G.WARNA_DADA.filter((w) => semua().some((p) => String(p.gelombang) === gel && p.warna === w));
-  war.innerHTML = ada.map((w) => `<option value="${esc(w)}">${esc(w)}</option>`).join('') || '<option value="">–</option>';
-  if (ada.includes(cur)) war.value = cur;
+  war.innerHTML = '<option value="">Otomatis</option>' + opsi(warnaFoto($('#foto-gel').value), cur);
 }
 function isiPilihanFoto() {
   const sel = $('#foto-gel');
   if (!sel) return;
-  if (document.activeElement !== sel) {
-    const cur = sel.value;
-    const gels = uniq(semua().filter((p) => p.gelombang && p.warna).map((p) => String(p.gelombang)));
-    sel.innerHTML = gels.map((g) => `<option value="${esc(g)}">Gelombang ${esc(g)}</option>`).join('') || '<option value="">–</option>';
-    if (gels.includes(cur)) sel.value = cur;
-  }
+  if (document.activeElement !== sel) sel.innerHTML = '<option value="">Otomatis</option>' + opsi(gelFoto(), sel.value, (g) => `Gelombang ${g}`);
   isiWarnaFoto();
+}
+/** Gambar/kanvas/video menjadi data URL JPEG dengan sisi terpanjang paling banyak FOTO_MAKS_SISI. */
+function keJpeg(sumber, w, h) {
+  const skala = Math.min(1, FOTO_MAKS_SISI / Math.max(w, h));
+  const cv = document.createElement('canvas');
+  cv.width = Math.round(w * skala);
+  cv.height = Math.round(h * skala);
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.drawImage(sumber, 0, 0, cv.width, cv.height);
+  return cv.toDataURL('image/jpeg', FOTO_KUALITAS);
 }
 function kecilkanFoto(file) {
   return new Promise((ok, gagal) => {
     const url = URL.createObjectURL(file);
     const img = new Image();
-    img.onload = () => {
-      const skala = Math.min(1, FOTO_MAKS_SISI / Math.max(img.naturalWidth, img.naturalHeight));
-      const cv = document.createElement('canvas');
-      cv.width = Math.round(img.naturalWidth * skala);
-      cv.height = Math.round(img.naturalHeight * skala);
-      cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
-      URL.revokeObjectURL(url);
-      ok(cv.toDataURL('image/jpeg', FOTO_KUALITAS));
-    };
-    img.onerror = () => { URL.revokeObjectURL(url); gagal(new Error('Foto tidak bisa dibuka. Coba foto ulang.')); };
+    img.onload = () => { URL.revokeObjectURL(url); ok(keJpeg(img, img.naturalWidth, img.naturalHeight)); };
+    img.onerror = () => { URL.revokeObjectURL(url); gagal(new Error('gambar tidak bisa dibuka.')); };
     img.src = url;
   });
 }
-async function onFotoFile(e) {
-  const file = e.target.files && e.target.files[0];
-  e.target.value = '';
-  if (!file) return;
-  if (!/^image\//.test(file.type)) { fotoMsg('Berkas bukan gambar.'); return; }
-  try {
-    FOTO.gambar = await kecilkanFoto(file);
-  } catch (err) { fotoMsg(err.message); return; }
-  FOTO.hasil = null;
-  const img = $('#foto-pratinjau');
-  img.src = FOTO.gambar;
-  img.hidden = false;
-  $('#foto-baca').disabled = false;
-  fotoMsg(`Foto siap (${Math.round((FOTO.gambar.length * 0.75) / 1024)} KB). Pastikan gelombang dan warna sesuai lembar, lalu tekan "Baca dengan AI".`);
-  renderHasilFoto();
-}
-function resetHasilFoto() { if (FOTO.hasil) { FOTO.hasil = null; renderHasilFoto(); fotoMsg('Pilihan diubah; baca ulang foto.'); } }
-async function bacaFotoAi() {
-  if (noKegiatan() || !FOTO.gambar) return;
-  const jenis = $('#foto-jenis').value;
-  const gelombang = $('#foto-gel').value;
-  const warna = $('#foto-warna').value;
-  if (!gelombang || !warna) { fotoMsg('Pilih gelombang dan warna lembar yang difoto.'); return; }
-  const btn = $('#foto-baca');
-  btn.disabled = true;
-  fotoMsg('AI sedang membaca foto… biasanya 10–60 detik, jangan tutup halaman.');
-  try {
-    const hasil = await Api.call('foto.baca', { pin: pin(), kegiatanId: S.kid, jenis, gelombang, warna, mime: 'image/jpeg', gambar: FOTO.gambar.split(',')[1] }, { timeoutMs: FOTO_TIMEOUT_MS });
-    FOTO.hasil = { ...hasil, gelombang, warna };
-    await loadTugas(true);
-    fotoMsg(`${hasil.baris.length} baris terbaca. Periksa angka di bawah (bandingkan dengan foto), lalu simpan.`);
-  } catch (err) {
-    if (err && err.code === 'auth') showError(err);
-    fotoMsg((err && err.message) || 'Gagal membaca foto.');
+let pdfjsJanji = null;
+function muatPdfJs() {
+  if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+  if (!pdfjsJanji) {
+    pdfjsJanji = new Promise((ok, gagal) => {
+      const s = document.createElement('script');
+      s.src = PDFJS_URL;
+      s.onload = () => {
+        if (!window.pdfjsLib) { gagal(new Error('pembaca PDF gagal dimuat.')); return; }
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(PDFJS_WORKER, location.href).href;
+        ok(window.pdfjsLib);
+      };
+      s.onerror = () => { pdfjsJanji = null; s.remove(); gagal(new Error('pembaca PDF gagal dimuat. Periksa internet lalu coba lagi.')); };
+      document.head.append(s);
+    });
   }
-  btn.disabled = false;
-  renderHasilFoto();
+  return pdfjsJanji;
+}
+/** Tiap halaman PDF hasil scan dirender menjadi JPEG dan masuk antrean sebagai kartu sendiri. */
+async function tambahPdf(file) {
+  fotoMsg(`Membuka ${file.name}…`);
+  const lib = await muatPdfJs();
+  const doc = await lib.getDocument({ data: await file.arrayBuffer() }).promise;
+  const n = Math.min(doc.numPages, FOTO_MAKS_HALAMAN);
+  try {
+    for (let i = 1; i <= n; i++) {
+      const page = await doc.getPage(i);
+      const v1 = page.getViewport({ scale: 1 });
+      const vp = page.getViewport({ scale: Math.min(4, FOTO_MAKS_SISI / Math.max(v1.width, v1.height)) });
+      const cv = document.createElement('canvas');
+      cv.width = Math.round(vp.width);
+      cv.height = Math.round(vp.height);
+      const ctx = cv.getContext('2d');
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, cv.width, cv.height);
+      await page.render({ canvasContext: ctx, viewport: vp }).promise;
+      tambahItem(cv.toDataURL('image/jpeg', FOTO_KUALITAS), n > 1 ? `${file.name} · hal. ${i}` : file.name);
+      page.cleanup();
+    }
+  } finally { doc.destroy(); }
+  if (doc.numPages > n) fotoMsg(`${file.name}: hanya ${n} halaman pertama yang diambil.`);
+}
+async function onFotoFile(e) {
+  const files = [...(e.target.files || [])];
+  e.target.value = '';
+  if (!files.length || noKegiatan()) return;
+  for (const f of files) {
+    try {
+      if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) await tambahPdf(f);
+      else if (/^image\//.test(f.type)) tambahItem(await kecilkanFoto(f), f.name || `Foto ${FOTO.n + 1}`);
+      else fotoMsg(`${f.name}: bukan gambar atau PDF.`);
+    } catch (err) { fotoMsg(`${f.name}: ${(err && err.message) || 'gagal dibuka.'}`); }
+  }
+  prosesAntrean();
+}
+function tambahItem(gambar, label) {
+  const it = { id: 'f' + (++FOTO.n), label, gambar, status: 'antri', hasil: null, pesan: '' };
+  FOTO.item.push(it);
+  const el = document.createElement('div');
+  el.dataset.fid = it.id;
+  $('#foto-hasil').append(el);
+  renderKartu(it);
+  renderFotoBar();
+}
+async function prosesAntrean() {
+  if (FOTO.jalan || !FOTO.item.some((x) => x.status === 'antri')) return;
+  FOTO.jalan = true;
+  await loadTugas(true).catch(() => {});
+  let it;
+  while ((it = FOTO.item.find((x) => x.status === 'antri'))) {
+    it.status = 'baca';
+    renderKartu(it);
+    const sisa = FOTO.item.filter((x) => x.status === 'antri').length;
+    fotoMsg(`AI membaca ${it.label}${sisa ? ` (${sisa} lagi antre)` : ''}… 10–60 detik per lembar, jangan tutup halaman.`);
+    const kunci = { jenis: $('#foto-jenis').value, gelombang: $('#foto-gel').value, warna: $('#foto-warna').value };
+    try {
+      terimaHasil(it, await Api.call('foto.baca', { pin: pin(), kegiatanId: S.kid, ...kunci, mime: 'image/jpeg', gambar: it.gambar.split(',')[1] }, { timeoutMs: FOTO_TIMEOUT_MS }));
+    } catch (err) {
+      it.status = 'gagal';
+      it.pesan = (err && err.message) || 'Gagal membaca.';
+      if (err && err.code === 'auth') showError(err);
+      if (err && FOTO_BERHENTI.includes(err.code)) {
+        FOTO.item.filter((x) => x.status === 'antri').forEach((x) => { x.status = 'gagal'; x.pesan = it.pesan; renderKartu(x); });
+      }
+    }
+    renderKartu(it);
+    renderFotoBar();
+  }
+  FOTO.jalan = false;
+  ringkasFoto();
+}
+function terimaHasil(it, hasil) {
+  it.hasil = hasil;
+  it.status = hasil.perluPilih ? 'pilih' : 'ok';
+  it.pesan = hasil.perluPilih ? hasil.pesan : '';
+}
+function ringkasFoto() {
+  const n = (st) => FOTO.item.filter((x) => x.status === st).length;
+  const teks = [n('ok') && `${n('ok')} siap diperiksa`, n('pilih') && `${n('pilih')} perlu pilih kelompok`, n('gagal') && `${n('gagal')} gagal`].filter(Boolean);
+  fotoMsg(teks.length ? `Selesai dibaca: ${teks.join(', ')}. Bandingkan angka dengan gambar (ketuk gambar untuk memperbesar), lalu simpan.` : '');
 }
 /** Id testor yang memegang pos itu untuk warna kelompok; kosong bila tidak tunggal. */
 function testorIdKelompok(pos, warna) {
@@ -1678,10 +1750,15 @@ function testorIdKelompok(pos, warna) {
   const umum = S.tugas.filter((t) => t.pos === pos && !t.warna);
   return umum.length === 1 ? umum[0].id : '';
 }
-function renderHasilFoto() {
-  const el = $('#foto-hasil');
-  const h = FOTO.hasil;
-  if (!h) { el.innerHTML = ''; return; }
+function pilihKelompokHtml(d) {
+  const gel = d.gelombang || '';
+  return `<div class="fk-klp">` +
+    `<select data-k="jenis" aria-label="Jenis formulir"><option value="">Formulir?</option>${opsi(['A', 'B'], d.jenis || '', (j) => `Formulir ${j}`)}</select>` +
+    `<select data-k="gelombang" aria-label="Gelombang"><option value="">Gelombang?</option>${opsi(gelFoto(), gel, (g) => `Gel. ${g}`)}</select>` +
+    `<select data-k="warna" aria-label="Warna"><option value="">Warna?</option>${opsi(warnaFoto(gel), d.warna || '')}</select>` +
+    `<button type="button" data-aksi="cocok">Cocokkan</button></div>`;
+}
+function tabelHasilHtml(h) {
   const kolom = FOTO_KOLOM[h.jenis];
   const baris = h.baris.map((r) => {
     const p = effective(r.pesertaId) || {};
@@ -1694,24 +1771,73 @@ function renderHasilFoto() {
   }).join('');
   const testor = FOTO_POS[h.jenis].map((pos) => { const t = S.tugas.find((x) => x.id === testorIdKelompok(pos, h.warna)); return t ? `${POS[pos].label}: ${esc(t.nama)}` : ''; }).filter(Boolean).join(' · ');
   const peringatan = [
-    h.hilang.length ? `Tidak terbaca di foto: nomor ${h.hilang.map((x) => esc(x.noDada)).join(', ')}.` : '',
-    h.asing.length ? `Nomor di foto yang bukan anggota kelompok ini: ${h.asing.map(esc).join(', ')} (diabaikan).` : '',
+    h.hilang.length ? `Tidak terbaca: nomor ${h.hilang.map((x) => esc(x.noDada)).join(', ')}.` : '',
+    h.asing.length ? `Bukan anggota kelompok ini (diabaikan): ${h.asing.map(esc).join(', ')}.` : '',
     h.baris.some((r) => r.salah.length) ? 'Kotak merah = angka di luar batas wajar, perbaiki atau kosongkan.' : '',
     h.catatan ? `Catatan AI: ${esc(h.catatan)}` : '',
   ].filter(Boolean).map((t) => `<li>${t}</li>`).join('');
-  el.innerHTML = `<p class="lbl">Hasil baca formulir ${esc(h.jenis)} · Gelombang ${esc(h.gelombang)} · ${esc(h.warna)}</p>` +
-    (peringatan ? `<ul class="foto-peringatan">${peringatan}</ul>` : '') +
-    `<div class="tbl-wrap"><table class="foto-tabel"><thead><tr><th>Simpan</th><th>Dada</th><th>Nama</th>${kolom.map(([, label]) => `<th>${esc(label)}</th>`).join('')}<th>Keyakinan</th></tr></thead><tbody>${baris}</tbody></table></div>` +
-    `<p class="note" style="margin:6px 0">Baris berkeyakinan rendah tidak dicentang otomatis. Nilai yang disimpan menimpa nilai di sistem${testor ? `; kolom seleksior memakai ${testor}` : ''}.</p>` +
-    `<div class="row"><button type="button" class="primary" id="foto-simpan">Simpan yang dicentang</button><button type="button" id="foto-batal">Batal</button></div>`;
+  return (peringatan ? `<ul class="foto-peringatan">${peringatan}</ul>` : '') +
+    `<div class="tbl-wrap"><table class="foto-tabel"><thead><tr><th>Simpan</th><th>Dada</th><th>Nama</th>${kolom.map(([, label]) => `<th>${esc(label)}</th>`).join('')}<th>Yakin</th></tr></thead><tbody>${baris}</tbody></table></div>` +
+    `<p class="note">Baris berkeyakinan rendah tidak dicentang otomatis. Nilai yang disimpan menimpa nilai di sistem${testor ? `; seleksior: ${testor}` : ''}.</p>` +
+    `<div class="aksi"><button type="button" class="primary" data-aksi="simpan">Simpan yang dicentang</button><button type="button" data-aksi="hapus">Buang</button></div>`;
 }
-async function simpanHasilFoto() {
-  const h = FOTO.hasil;
-  if (!h) return;
+function renderKartu(it) {
+  const el = $(`#foto-hasil [data-fid="${it.id}"]`);
+  if (!el) return;
+  const h = it.hasil;
+  const d = (h && h.deteksi) || {};
+  el.className = `foto-kartu st-${it.status}`;
+  const kelompok = it.status === 'ok' ? ` · Formulir ${esc(h.jenis)} · Gel. ${esc(h.gelombang)} · ${esc(h.warna)}` : '';
+  const thumb = it.gambar ? `<img class="fk-thumb" src="${esc(it.gambar)}" alt="Gambar ${esc(it.label)}, ketuk untuk memperbesar" data-zoom>` : '';
+  const kepala = `<div class="fk-head">${thumb}<div class="fk-judul"><b>${esc(it.label)}</b><span class="fk-st">${esc(FOTO_STATUS[it.status])}${kelompok}</span></div>` +
+    (it.status === 'baca' ? '' : `<button type="button" class="fk-x" data-aksi="hapus" aria-label="Buang ${esc(it.label)}">×</button>`) + '</div>';
+  let isi = '';
+  if (it.status === 'gagal') isi = `<p class="fk-pesan">${esc(it.pesan)}</p><div class="aksi"><button type="button" data-aksi="ulang">Baca ulang</button></div>`;
+  else if (it.status === 'tersimpan') isi = `<p class="fk-pesan ok">${esc(it.pesan)}</p>`;
+  else if (it.status === 'pilih') isi = `<p class="fk-pesan">${esc(it.pesan)}</p>${pilihKelompokHtml(d)}`;
+  else if (it.status === 'ok') isi = `<details class="fk-ubah"><summary>Kelompok salah? Ubah</summary>${pilihKelompokHtml(d)}</details>${tabelHasilHtml(h)}`;
+  el.innerHTML = kepala + isi;
+}
+function renderFotoBar() {
+  const wadah = $('#foto-hasil');
+  let bar = wadah.querySelector('.foto-bar');
+  const siap = FOTO.item.filter((x) => x.status === 'ok').length;
+  const selesai = FOTO.item.filter((x) => x.status === 'tersimpan' || x.status === 'gagal').length;
+  if (siap < 2 && !selesai) { if (bar) bar.remove(); return; }
+  if (!bar) { bar = document.createElement('div'); bar.className = 'foto-bar aksi'; wadah.prepend(bar); }
+  bar.innerHTML = (siap >= 2 ? `<button type="button" class="primary" data-aksi="simpan-semua">Simpan semua yang siap (${siap})</button>` : '') +
+    (selesai ? `<button type="button" data-aksi="bersih">Bersihkan yang selesai/gagal</button>` : '');
+}
+function buangKartu(it) {
+  FOTO.item = FOTO.item.filter((x) => x !== it);
+  const el = $(`#foto-hasil [data-fid="${it.id}"]`);
+  if (el) el.remove();
+  renderFotoBar();
+}
+async function cocokkanUlang(it, el) {
+  const k = Object.fromEntries([...el.querySelectorAll('[data-k]')].map((s) => [s.dataset.k, s.value]));
+  if (!k.jenis || !k.gelombang || !k.warna) { fotoMsg('Pilih formulir, gelombang, dan warna dulu.'); return; }
+  const btn = el.querySelector('[data-aksi="cocok"]');
+  btn.disabled = true;
+  try {
+    const mentah = (it.hasil && it.hasil.mentah) || [];
+    terimaHasil(it, await Api.call('foto.cocokkan', { pin: pin(), kegiatanId: S.kid, ...k, mentah, catatan: (it.hasil && it.hasil.catatan) || '' }));
+    renderKartu(it);
+    renderFotoBar();
+    fotoMsg(it.status === 'ok' ? `${it.label}: dicocokkan ke gelombang ${it.hasil.gelombang} ${it.hasil.warna}.` : it.pesan);
+  } catch (err) {
+    btn.disabled = false;
+    fotoMsg((err && err.message) || 'Gagal mencocokkan.');
+    if (err && err.code === 'auth') showError(err);
+  }
+}
+/** Simpan baris yang dicentang pada satu kartu; true bila berhasil. */
+async function simpanKartu(it, el) {
+  const h = it.hasil;
   const kolom = FOTO_KOLOM[h.jenis];
   const updates = [];
   const salah = [];
-  $$('#foto-hasil tr[data-id]').forEach((tr) => {
+  el.querySelectorAll('tr[data-id]').forEach((tr) => {
     if (!tr.querySelector('[data-pilih]').checked) return;
     const patch = {};
     kolom.forEach(([f, label, bulat]) => {
@@ -1721,25 +1847,94 @@ async function simpanHasilFoto() {
     });
     if (Object.keys(patch).length) updates.push({ id: tr.dataset.id, patch });
   });
-  if (salah.length) { fotoMsg(`Angka tidak valid: ${salah.join(', ')}.`); return; }
-  if (!updates.length) { fotoMsg('Belum ada baris dicentang yang berisi nilai.'); return; }
+  if (salah.length) { fotoMsg(`${it.label}: angka tidak valid: ${salah.join(', ')}.`); return false; }
+  if (!updates.length) { fotoMsg(`${it.label}: belum ada baris dicentang yang berisi nilai.`); return false; }
   const oleh = {};
   FOTO_POS[h.jenis].forEach((pos) => { const id = testorIdKelompok(pos, h.warna); if (id) oleh[pos] = id; });
-  const btn = $('#foto-simpan');
-  btn.disabled = true;
-  fotoMsg('Menyimpan…');
+  el.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+  fotoMsg(`Menyimpan ${it.label}…`);
   try {
     const res = await Api.call('peserta.updateMany', { pin: pin(), kegiatanId: S.kid, sumber: 'foto', oleh, updates });
     res.forEach((r) => S.peserta.set(r.peserta.id, r.peserta));
-    FOTO.hasil = null;
-    fotoMsg(`${res.length} peserta tersimpan dari foto gelombang ${h.gelombang} ${h.warna}.`);
-    renderHasilFoto();
+    it.status = 'tersimpan';
+    it.pesan = `${res.length} peserta tersimpan · Formulir ${h.jenis} · gelombang ${h.gelombang} ${h.warna}.`;
+    it.gambar = '';
+    it.hasil = null;
+    renderKartu(it);
+    renderFotoBar();
+    fotoMsg(it.pesan);
     onData();
+    return true;
   } catch (err) {
-    btn.disabled = false;
+    el.querySelectorAll('button').forEach((b) => { b.disabled = false; });
     fotoMsg((err && err.message) || 'Gagal menyimpan.');
     if (err && err.code === 'auth') showError(err);
+    return false;
   }
+}
+async function onFotoHasilKlik(e) {
+  const zoom = e.target.closest('[data-zoom]');
+  if (zoom) { zoom.classList.toggle('besar'); return; }
+  const b = e.target.closest('button[data-aksi]');
+  if (!b) return;
+  const aksi = b.dataset.aksi;
+  if (aksi === 'simpan-semua') {
+    for (const it of FOTO.item.filter((x) => x.status === 'ok')) {
+      if (!(await simpanKartu(it, $(`#foto-hasil [data-fid="${it.id}"]`)))) break;
+    }
+    return;
+  }
+  if (aksi === 'bersih') { FOTO.item.filter((x) => x.status === 'tersimpan' || x.status === 'gagal').forEach(buangKartu); return; }
+  const el = b.closest('[data-fid]');
+  const it = el && fotoItem(el.dataset.fid);
+  if (!it) return;
+  if (aksi === 'hapus') buangKartu(it);
+  else if (aksi === 'ulang') { it.status = 'antri'; it.pesan = ''; renderKartu(it); prosesAntrean(); }
+  else if (aksi === 'cocok') cocokkanUlang(it, el);
+  else if (aksi === 'simpan') simpanKartu(it, el);
+}
+function onFotoHasilUbah(e) {
+  const gel = e.target.closest('select[data-k="gelombang"]');
+  if (!gel) return;
+  const war = gel.parentElement.querySelector('select[data-k="warna"]');
+  war.innerHTML = '<option value="">Warna?</option>' + opsi(warnaFoto(gel.value), war.value);
+}
+/* Kamera di dalam halaman: tab tidak ditinggalkan, jadi HP tidak memuat ulang halaman setelah memotret. */
+async function bukaKamera() {
+  if (noKegiatan()) return;
+  const md = navigator.mediaDevices;
+  if (!md || !md.getUserMedia || !window.HTMLDialogElement) { $('#foto-file-kamera').click(); return; }
+  try {
+    FOTO.stream = await md.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 2560 }, height: { ideal: 1920 } } });
+  } catch (err) {
+    fotoMsg('Kamera di halaman tidak bisa dibuka (izin kamera ditolak?). Memakai kamera bawaan HP.');
+    $('#foto-file-kamera').click();
+    return;
+  }
+  const v = $('#kamera-video');
+  v.srcObject = FOTO.stream;
+  FOTO.jepret = 0;
+  $('#kamera-n').textContent = '0 foto';
+  $('#kamera').showModal();
+  try { await v.play(); } catch { /* autoplay muted biasanya diizinkan */ }
+}
+function tutupKamera() {
+  if (FOTO.stream) FOTO.stream.getTracks().forEach((t) => t.stop());
+  FOTO.stream = null;
+  $('#kamera-video').srcObject = null;
+  if ($('#kamera').open) $('#kamera').close();
+  prosesAntrean();
+}
+function potret() {
+  const v = $('#kamera-video');
+  if (!v.videoWidth) return;
+  FOTO.jepret += 1;
+  tambahItem(keJpeg(v, v.videoWidth, v.videoHeight), `Foto ${FOTO.n + 1}`);
+  $('#kamera-n').textContent = `${FOTO.jepret} foto`;
+  const dlg = $('#kamera');
+  dlg.classList.add('jepret');
+  setTimeout(() => dlg.classList.remove('jepret'), 180);
+  prosesAntrean();
 }
 
 /* Urutan kolom mengikuti lembar crosscheck panitia. */
@@ -1971,6 +2166,8 @@ function renderTab() {
   if (!S.session) return;
   $$('[data-view]').forEach((v) => { v.hidden = v.dataset.view !== S.tab; });
   $$('#tabs a').forEach((a) => { if (a.dataset.tab === S.tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  const aktif = $('#tabs a[aria-current]');
+  if (aktif && aktif.offsetParent) { const nav = $('#tabs'); nav.scrollLeft = Math.max(0, aktif.offsetLeft - (nav.clientWidth - aktif.offsetWidth) / 2); }
   $('#filters').hidden = !['rekap', 'garjas-a', 'garjas-b', 'ttdp', 'lembar'].includes(S.tab);
   $('#kbar').hidden = S.tab === 'norma' || (!isAdmin() && S.tab !== 'rekap');
   $('#f-status-wrap').hidden = S.tab !== 'rekap';
@@ -2075,7 +2272,7 @@ async function checkUpdate() {
     const res = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
     const { version } = await res.json();
     if (!version || version === APP_VERSION) return;
-    const sibuk = S.pending.size || S.inflight.size || (document.activeElement && document.activeElement.matches('input,select,textarea'));
+    const sibuk = S.pending.size || S.inflight.size || fotoSibuk() || (document.activeElement && document.activeElement.matches('input,select,textarea'));
     if (S.tab === 'layar' || !sibuk) location.reload();
   } catch (e) { /* offline: dicoba lagi pada pemeriksaan berikutnya */ }
 }
@@ -2111,17 +2308,15 @@ function bindUi() {
   $('#dash-cetak').addEventListener('click', cetakPlotting);
   $$('button[data-formulir]').forEach((b) => b.addEventListener('click', () => cetakFormulir(b.dataset.formulir)));
   $('#tensi-cetak').addEventListener('click', cetakTensi);
-  $('#foto-kamera').addEventListener('click', () => $('#foto-file-kamera').click());
+  $('#foto-kamera').addEventListener('click', bukaKamera);
   $('#foto-galeri').addEventListener('click', () => $('#foto-file-galeri').click());
   ['#foto-file-kamera', '#foto-file-galeri'].forEach((id) => $(id).addEventListener('change', onFotoFile));
-  $('#foto-baca').addEventListener('click', bacaFotoAi);
-  $('#foto-jenis').addEventListener('change', resetHasilFoto);
-  $('#foto-gel').addEventListener('change', () => { isiWarnaFoto(); resetHasilFoto(); });
-  $('#foto-warna').addEventListener('change', resetHasilFoto);
-  $('#foto-hasil').addEventListener('click', (e) => {
-    if (e.target.closest('#foto-simpan')) simpanHasilFoto();
-    else if (e.target.closest('#foto-batal')) { FOTO.hasil = null; renderHasilFoto(); fotoMsg('Hasil dibatalkan, tidak ada yang disimpan.'); }
-  });
+  $('#foto-gel').addEventListener('change', isiWarnaFoto);
+  $('#foto-hasil').addEventListener('click', onFotoHasilKlik);
+  $('#foto-hasil').addEventListener('change', onFotoHasilUbah);
+  $('#kamera-potret').addEventListener('click', potret);
+  $('#kamera-tutup').addEventListener('click', tutupKamera);
+  $('#kamera').addEventListener('close', tutupKamera);
   $('#d-prodi').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-geser]');
     if (b) geserProdi(b.dataset.geser, Number(b.dataset.arah));

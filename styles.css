@@ -360,3 +360,111 @@ ul.perkiraan{margin:0;padding-left:20px;font-size:14px;color:var(--muted)}
 .yakin{font-size:12px;font-weight:700;padding:2px 8px;border-radius:99px;color:#fff;background:var(--ok)}
 .yakin-sedang{background:var(--warn)}.yakin-rendah{background:var(--red)}
 ul.foto-peringatan{margin:0 0 6px;padding-left:20px;font-size:14px}
+
+/* ---------- tampilan ringkas (menu, dashboard, input formulir dari foto/PDF) ---------- */
+nav .wrap{gap:2px;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent);padding-right:24px}
+nav a{font-size:17px;padding:10px 12px 8px;border-bottom-width:3px}
+nav a:hover{color:var(--ink)}
+button{min-height:40px;font-size:15px;padding:7px 14px}
+@media(pointer:coarse){button{min-height:44px}}
+.dash-stat{grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+.dash-stat .panel{padding:8px 12px}
+.dash-stat small{font-size:12.5px}
+.dash-stat b{font-size:26px}
+.dash-grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:14px;margin-top:14px;align-items:start}
+.dash-grid ~ .grid2{margin-top:14px}
+.panel-head{display:flex;align-items:center;gap:8px;margin-bottom:2px}
+.panel-head h3{margin:0}
+.tag{font:700 12px Barlow,sans-serif;letter-spacing:.06em;background:var(--red);color:#fff;border-radius:6px;padding:2px 7px}
+#foto-panel .note{margin:4px 0 10px;font-size:14px}
+#foto-panel #foto-msg{margin:10px 0 0;color:var(--ink);font-weight:500}
+#foto-panel #foto-msg:empty{display:none}
+.aksi{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.aksi-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.aksi-grid button{width:100%;text-align:left}
+.gabung{display:flex}
+.gabung select{flex:1;border-radius:8px 0 0 8px;border-right:0;min-height:40px;margin:0}
+.gabung button{width:auto;border-radius:0 8px 8px 0}
+.foto-kunci{margin-top:10px;font-size:14px}
+.foto-kunci summary{cursor:pointer;color:var(--muted);font-weight:600}
+.foto-kunci .row{margin-top:8px}
+.foto-kunci label{margin:0;flex:1 1 120px}
+.foto-bar{margin:12px 0 0}
+.foto-kartu{border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:10px;margin-top:10px}
+.foto-kartu.st-baca{border-color:var(--warn)}
+.foto-kartu.st-baca .fk-st{animation:kedip 1.2s ease-in-out infinite}
+.foto-kartu.st-gagal{border-color:var(--red)}
+.foto-kartu.st-tersimpan{border-color:var(--ok);padding:6px 10px}
+@keyframes kedip{50%{opacity:.45}}
+@media(prefers-reduced-motion:reduce){.foto-kartu.st-baca .fk-st{animation:none}}
+.fk-head{display:flex;gap:10px;align-items:center}
+.fk-thumb{height:56px;width:44px;object-fit:cover;border-radius:6px;border:1px solid var(--line);cursor:zoom-in;flex:0 0 auto;background:#fff}
+.fk-thumb.besar{position:fixed;inset:12px;width:calc(100% - 24px);height:calc(100% - 24px);object-fit:contain;z-index:30;cursor:zoom-out;box-shadow:0 0 0 100vmax rgba(0,0,0,.75)}
+.fk-judul{flex:1;display:flex;flex-direction:column;line-height:1.25}
+.fk-judul b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fk-st{font-size:13.5px;color:var(--muted)}
+.st-ok .fk-st{color:var(--ink);font-weight:600}
+.fk-x{min-height:32px;width:32px;padding:0;border-color:var(--line);font-size:20px;line-height:1}
+.fk-pesan{margin:8px 0 0;font-size:14px}
+.fk-pesan.ok{color:var(--ok);font-weight:600;margin:4px 0 0}
+.st-gagal .fk-pesan{color:var(--red)}
+.fk-klp{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.fk-klp select{flex:1 1 110px;min-height:40px;margin:0}
+.fk-ubah{margin-top:6px;font-size:14px}
+.fk-ubah summary{cursor:pointer;color:var(--muted)}
+.foto-kartu .foto-tabel{margin-top:8px}
+.foto-kartu .note{margin:6px 0 0;font-size:13px}
+.kamera{border:0;padding:0;margin:0;width:100vw;height:100dvh;max-width:none;max-height:none;background:#000;color:#fff}
+.kamera::backdrop{background:#000}
+.kamera[open]{display:flex;flex-direction:column}
+.kamera video{flex:1;min-height:0;width:100%;object-fit:contain;background:#000}
+.kamera.jepret video{opacity:.3}
+.kamera-info{margin:0;padding:6px 16px;text-align:center;font-size:14px;opacity:.85}
+.kamera-aksi{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;padding:12px 16px calc(16px + env(safe-area-inset-bottom,0px))}
+.kamera-aksi #kamera-tutup{justify-self:start;background:transparent;color:#fff;border-color:rgba(255,255,255,.6)}
+.kamera-n{justify-self:end;font-weight:600}
+.potret{width:72px;height:72px;min-height:72px;border-radius:50%;border:4px solid #fff;background:var(--red);padding:0}
+.potret:hover{background:var(--red);filter:brightness(1.1)}
+@media(max-width:900px){.dash-grid{grid-template-columns:minmax(0,1fr)}.aksi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.gabung{grid-column:1/-1}}
+@media(max-width:700px){
+  .top{padding-top:calc(env(safe-area-inset-top,0px) + 10px);padding-bottom:10px}
+  .top .wrap{flex-wrap:nowrap;gap:10px}
+  .brand{gap:10px}
+  .logo{padding:4px 6px;border-radius:9px}
+  .logo img{height:36px}
+  h1{font-size:21px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .sub{font-size:13px;margin:1px 0 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .who-bar{gap:6px;flex:0 1 auto;min-width:0}
+  .who-bar .pill{flex:0 0 auto}
+  .who-bar #who{display:none}
+  .who-bar .pill{font-size:12px;padding:4px 8px}
+  .who-bar button{min-height:30px;padding:2px 9px;font-size:13px}
+  .strip{height:5px}
+  nav a{font-size:16px;padding:9px 10px 7px}
+  .pjg{display:none}
+  main{padding-top:12px}
+  .dash-stat{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  .dash-stat .panel{padding:6px 9px}
+  .dash-stat small{font-size:11.5px}
+  .dash-stat b{font-size:22px}
+  .panel{padding:14px}
+  #foto-panel .aksi > button{flex:1 1 140px}
+}
+.top{padding-top:calc(env(safe-area-inset-top,0px) + 12px);padding-bottom:12px}
+.logo img{height:46px}
+h1{font-size:clamp(26px,4vw,36px)}
+.strip{height:6px}
+.kbar{padding:10px 12px;margin-bottom:12px}
+.kbar label{margin:0}
+@media(max-width:700px){
+  .kbar{flex-wrap:nowrap;gap:8px}
+  .kbar label{flex:1 1 auto;font-size:13px}
+  .kbar #k-new-btn{flex:0 0 auto;padding:7px 10px}
+  .kbar:has(#k-new:not([hidden])){flex-wrap:wrap}
+  .logo img{height:36px}
+  .strip{height:5px}
+  h1{font-size:21px}
+  .brand{flex:1 1 auto;overflow:hidden}
+  .brand > div{overflow:hidden}
+  .top{padding-top:calc(env(safe-area-inset-top,0px) + 10px);padding-bottom:10px}
+}

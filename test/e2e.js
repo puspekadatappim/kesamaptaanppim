@@ -39,8 +39,8 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
   const g = makeGas();
   const adminPin = seed(g);
   const errs = [];
-  const b = await chromium.launch();
-  const admin = await b.newContext({ viewport: { width: 1280, height: 900 } });
+  const b = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
+  const admin = await b.newContext({ viewport: { width: 1280, height: 900 }, permissions: ['camera'] });
   await wire(admin, g, errs);
   const pg = await admin.newPage();
   await pg.goto(BASE);
@@ -139,32 +139,66 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
   await cetak.screenshot({ path: process.argv[2] + '/e2e-crosscheck.png', fullPage: true });
   await cetak.close();
   {
-    // Foto formulir B gelombang 2 Kuning dibaca "AI" (Cloudflare Workers AI dimock di Apps Script), diperiksa, lalu disimpan.
+    // Formulir B gelombang 2 Kuning dibaca "AI" (Cloudflare dimock) dalam mode otomatis: kop dibaca sendiri, tanpa memilih.
+    // Antrean: 1 gambar galeri + 1 halaman PDF scan (kop tak terbaca -> admin memilih) + 1 jepretan kamera di halaman.
     g.props.set('CF_ACCOUNT_ID', 'c'.repeat(32));
     g.props.set('CF_API_TOKEN', 'token-uji');
+    const jawabCf = (isi) => ({ code: 200, body: { success: true, errors: [], result: { choices: [{ message: { role: 'assistant', content: JSON.stringify(isi) } }] } } });
+    const promptFoto = [];
     g.net.handler = (url, opts) => {
       const teks = JSON.parse(opts.payload).messages[0].content[0].text;
-      const nomor = teks.match(/seharusnya: ([^.]*)\./)[1].split(', ');
+      promptFoto.push(teks);
+      if (promptFoto.length > 1) return jawabCf({ kepala: { jenis: '', gelombang: '', warna: '' }, baris: [{ noDada: '99', pushUp: 1, yakin: 'tinggi' }] });
+      const pes = g.ss.getSheetByName('Peserta').rows;
+      const k = pes[0];
+      const nomor = pes.slice(1).filter((r) => String(r[k.indexOf('gelombang')]) === '2' && r[k.indexOf('warna')] === 'Kuning').map((r) => String(r[k.indexOf('noDada')])).sort((x, y) => x - y);
       const baris = nomor.map((no, i) => (i === 1 ? { noDada: no, pushUp: 30, sitUp: 40, shuttle: 19.5, yakin: 'rendah' }
         : i === 2 ? { noDada: no, pushUp: 500, sitUp: 41, shuttle: 18, yakin: 'tinggi' }
           : { noDada: no, pushUp: 40 + i, sitUp: 45, shuttle: 17.2, yakin: 'tinggi', keterangan: i === 0 ? 'ok' : '' }));
-      return { code: 200, body: { success: true, errors: [], result: { choices: [{ message: { role: 'assistant', content: JSON.stringify({ baris: [...baris, { noDada: '99', pushUp: 1, yakin: 'tinggi' }] }) } }] } } };
+      return jawabCf({ kepala: { jenis: 'B', gelombang: 'II', warna: 'KUNING' }, baris: [...baris, { noDada: '99', pushUp: 1, yakin: 'tinggi' }] });
     };
-    await pg.selectOption('#foto-jenis', 'B');
-    await pg.selectOption('#foto-gel', '2');
-    await pg.selectOption('#foto-warna', 'Kuning');
-    await pg.setInputFiles('#foto-file-galeri', { name: 'lembar.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64') });
-    await pg.waitForFunction(() => !document.querySelector('#foto-baca').disabled);
-    await pg.click('#foto-baca');
-    await pg.waitForSelector('#foto-hasil tr[data-id]');
-    const nBaris = await pg.locator('#foto-hasil tr[data-id]').count();
-    const nCentang = await pg.locator('#foto-hasil [data-pilih]:checked').count();
-    console.log('foto: dikirim', g.net.calls.length, 'kali |', nBaris, 'baris |', nCentang, 'dicentang |', (await pg.textContent('#foto-hasil .foto-peringatan')).replace(/\s+/g, ' ').trim());
+    const isiPdf = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 420] /Contents 4 0 R >>'];
+    const garis = '20 20 260 380 re S 40 300 m 260 300 l S';
+    let pdf = '%PDF-1.4\n';
+    const off = [];
+    [...isiPdf, `<< /Length ${garis.length} >>\nstream\n${garis}\nendstream`].forEach((o, i) => { off.push(pdf.length); pdf += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+    const xref = pdf.length;
+    pdf += `xref\n0 5\n0000000000 65535 f \n${off.map((o) => String(o).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+    await pg.setInputFiles('#foto-file-galeri', [
+      { name: 'lembar.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64') },
+      { name: 'scan.pdf', mimeType: 'application/pdf', buffer: Buffer.from(pdf) },
+    ]);
+    await pg.waitForSelector('#foto-hasil .foto-kartu.st-pilih');
+    const kartu = pg.locator('#foto-hasil .foto-kartu.st-ok');
+    await kartu.locator('tr[data-id]').first().waitFor();
+    const nBaris = await kartu.locator('tr[data-id]').count();
+    const nCentang = await kartu.locator('[data-pilih]:checked').count();
+    console.log('foto otomatis: dikirim', g.net.calls.length, 'kali |', (await kartu.locator('.fk-st').textContent()).trim(), '|', nBaris, 'baris |', nCentang, 'dicentang |', (await kartu.locator('.foto-peringatan').textContent()).replace(/\s+/g, ' ').trim());
     if (nCentang !== nBaris - 2) throw new Error('baris ragu/salah tidak boleh dicentang otomatis');
-    await pg.fill('#foto-hasil tr[data-id] >> nth=0 >> [data-f="pushUp"]', '33');
+    if (/seharusnya|Nama Uji|Achmad/.test(promptFoto[0])) throw new Error('prompt otomatis tidak boleh memuat daftar nomor/nama');
+    const pilih = pg.locator('#foto-hasil .foto-kartu.st-pilih');
+    console.log('halaman PDF:', (await pilih.locator('.fk-judul b').textContent()).trim(), '|', (await pilih.locator('.fk-pesan').textContent()).trim());
+    await pilih.locator('select[data-k="jenis"]').selectOption('B');
+    await pilih.locator('select[data-k="gelombang"]').selectOption('2');
+    await pilih.locator('select[data-k="warna"]').selectOption('Kuning');
+    const nPanggil = g.net.calls.length;
+    await pilih.locator('[data-aksi="cocok"]').click();
+    await pg.waitForFunction(() => document.querySelectorAll('#foto-hasil .foto-kartu.st-ok').length === 2);
+    if (g.net.calls.length !== nPanggil) throw new Error('cocokkan ulang tidak boleh memanggil AI');
+    await pg.locator('#foto-hasil .foto-kartu.st-ok').nth(1).locator('.fk-x').click();
+    // Kamera di dalam halaman (perangkat palsu Chromium): memotret tidak meninggalkan/memuat ulang halaman.
+    await pg.evaluate(() => { window.__belumReload = true; });
+    await pg.click('#foto-kamera');
+    await pg.waitForFunction(() => document.querySelector('#kamera').open && document.querySelector('#kamera-video').videoWidth > 0);
+    await pg.click('#kamera-potret');
+    await pg.click('#kamera-tutup');
+    await pg.waitForFunction(() => document.querySelectorAll('#foto-hasil .foto-kartu.st-pilih').length === 1);
+    console.log('kamera di halaman:', await pg.evaluate(() => `${window.__belumReload ? 'tanpa reload' : 'RELOAD'} | dialog ${document.querySelector('#kamera').open ? 'terbuka' : 'tertutup'} | stream ${document.querySelector('#kamera-video').srcObject ? 'hidup' : 'berhenti'}`));
+    await pg.locator('#foto-hasil .foto-kartu.st-pilih .fk-x').click();
+    await pg.fill('#foto-hasil .foto-kartu.st-ok tr[data-id] >> nth=0 >> [data-f="pushUp"]', '33');
     await pg.screenshot({ path: process.argv[2] + '/e2e-foto.png', fullPage: false, clip: await pg.locator('#foto-panel').boundingBox() });
-    await pg.click('#foto-simpan');
-    await pg.waitForFunction(() => /tersimpan dari foto/.test(document.querySelector('#foto-msg').textContent));
+    await pg.click('#foto-hasil .foto-kartu.st-ok [data-aksi="simpan"]');
+    await pg.waitForSelector('#foto-hasil .foto-kartu.st-tersimpan');
     const pes = g.ss.getSheetByName('Peserta').rows;
     const kol = pes[0];
     const kuning2 = pes.slice(1).filter((r) => r[kol.indexOf('gelombang')] === '2' && r[kol.indexOf('warna')] === 'Kuning').sort((a, b) => a[kol.indexOf('noDada')] - b[kol.indexOf('noDada')]);

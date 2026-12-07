@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="app-version" content="202612040404">
+<meta name="app-version" content="202612070335">
 <title>Tes Kesamaptaan PPI Madiun</title>
 <link rel="icon" href="assets/logo.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=202612040404">
+<link rel="stylesheet" href="styles.css?v=202612070335">
 </head>
 <body>
 <header class="top gut">
@@ -31,9 +31,9 @@
   <a href="#garjas-a" data-tab="garjas-a">Garjas A</a>
   <a href="#garjas-b" data-tab="garjas-b">Garjas B</a>
   <a href="#rekap" data-tab="rekap">Rekap</a>
-  <a href="#lembar" data-tab="lembar" class="admin-only">Lembar Peserta</a>
-  <a href="#ttdp" data-tab="ttdp">TTD Peserta</a>
-  <a href="#norma" data-tab="norma">Norma &amp; Kalkulator</a>
+  <a href="#lembar" data-tab="lembar" class="admin-only">Lembar<span class="pjg"> Peserta</span></a>
+  <a href="#ttdp" data-tab="ttdp">TTD<span class="pjg"> Peserta</span></a>
+  <a href="#norma" data-tab="norma">Norma<span class="pjg"> &amp; Kalkulator</span></a>
 </div></nav>
 
 <main class="gut"><div class="wrap">
@@ -96,28 +96,48 @@
   </div>
 
   <section id="v-dashboard" data-view="dashboard" hidden>
-    <h2>Dashboard kegiatan</h2>
     <div class="dash-stat" id="dash-stat"></div>
-    <div class="row"><button type="button" id="dash-cetak">Cetak crosscheck nomor dada</button><button type="button" data-formulir="A">Cetak formulir manual A (lari)</button><button type="button" data-formulir="B">Cetak formulir manual B</button></div>
-    <div class="row"><label style="margin:0">Formulir tensi per peserta<select id="tensi-gel"><option value="">Semua gelombang</option></select></label><button type="button" id="tensi-cetak">Cetak formulir tensi</button></div>
-    <div class="panel" id="foto-panel" style="margin-top:16px">
-      <h3>Input nilai dari foto formulir manual</h3>
-      <p class="note" style="margin:0 0 8px">Foto lembar formulir A/B yang sudah diisi tangan. AI membaca angkanya, Anda periksa, lalu simpan. Foto tidak disimpan.</p>
-      <div class="row">
-        <label style="margin:0">Formulir<select id="foto-jenis"><option value="A">A · Lari 12 menit</option><option value="B">B · Push up, sit up, shuttle run</option></select></label>
-        <label style="margin:0">Gelombang<select id="foto-gel"></select></label>
-        <label style="margin:0">Warna<select id="foto-warna"></select></label>
+    <div class="dash-grid">
+      <div class="panel" id="foto-panel">
+        <div class="panel-head"><h3>Input nilai dari formulir manual</h3><span class="tag">AI</span></div>
+        <p class="note">Foto atau scan PDF lembar A/B yang sudah diisi. AI membaca kop (jenis, gelombang, warna) dan angkanya; Anda periksa, lalu simpan. Berkas tidak disimpan.</p>
+        <div class="aksi">
+          <button type="button" class="primary" id="foto-kamera">Kamera</button>
+          <button type="button" id="foto-galeri">Unggah foto / PDF</button>
+          <input type="file" id="foto-file-kamera" accept="image/*" capture="environment" hidden>
+          <input type="file" id="foto-file-galeri" accept="image/*,application/pdf" multiple hidden>
+        </div>
+        <details class="foto-kunci">
+          <summary>Kop tidak terbaca? Tetapkan manual</summary>
+          <div class="row">
+            <label>Formulir<select id="foto-jenis"><option value="">Otomatis</option><option value="A">A · Lari</option><option value="B">B · PU/SU/SR</option></select></label>
+            <label>Gelombang<select id="foto-gel"></select></label>
+            <label>Warna<select id="foto-warna"></select></label>
+          </div>
+        </details>
+        <p class="note" id="foto-msg" role="status"></p>
+        <div id="foto-hasil"></div>
       </div>
-      <div class="row">
-        <button type="button" id="foto-kamera">Ambil foto</button><button type="button" id="foto-galeri">Pilih dari galeri</button>
-        <input type="file" id="foto-file-kamera" accept="image/*" capture="environment" hidden><input type="file" id="foto-file-galeri" accept="image/*" hidden>
-        <button type="button" class="primary" id="foto-baca" disabled>Baca dengan AI</button>
+      <div class="panel" id="cetak-panel">
+        <h3>Cetak</h3>
+        <div class="aksi-grid">
+          <button type="button" id="dash-cetak">Crosscheck no. dada</button>
+          <button type="button" data-formulir="A">Formulir A (lari)</button>
+          <button type="button" data-formulir="B">Formulir B</button>
+          <div class="gabung"><select id="tensi-gel" aria-label="Gelombang formulir tensi"><option value="">Tensi: semua gelombang</option></select><button type="button" id="tensi-cetak">Tensi</button></div>
+        </div>
       </div>
-      <p class="note" id="foto-msg" style="margin:6px 0" role="status"></p>
-      <img id="foto-pratinjau" class="foto-pratinjau" alt="Pratinjau foto formulir" hidden>
-      <div id="foto-hasil"></div>
     </div>
-    <div class="grid2" style="margin-top:16px">
+    <dialog id="kamera" class="kamera">
+      <video id="kamera-video" playsinline muted autoplay></video>
+      <p class="kamera-info" id="kamera-info">Arahkan lembar formulir penuh ke dalam layar, tegak lurus dan terang.</p>
+      <div class="kamera-aksi">
+        <button type="button" id="kamera-tutup">Selesai</button>
+        <button type="button" class="potret" id="kamera-potret" aria-label="Potret"></button>
+        <span class="kamera-n" id="kamera-n">0 foto</span>
+      </div>
+    </dialog>
+    <div class="grid2">
       <div class="panel">
         <h3>Akses kegiatan</h3>
         <div class="secret"><span>PIN testor</span><code id="k-pin">–</code><button type="button" id="k-pin-reset">Ganti PIN</button></div>
@@ -360,9 +380,9 @@
 
 <footer class="app-foot gut"><div class="wrap"><img src="assets/logo.png" alt="Logo PPI Madiun"><span>© 2026 Pusat Pembangunan Karakter PPI Madiun</span></div></footer>
 
-<script src="config.js?v=202612040404"></script>
-<script src="api.js?v=202612040404"></script>
-<script src="scoring.js?v=202612040404"></script>
-<script src="app.js?v=202612040404"></script>
+<script src="config.js?v=202612070335"></script>
+<script src="api.js?v=202612070335"></script>
+<script src="scoring.js?v=202612070335"></script>
+<script src="app.js?v=202612070335"></script>
 </body>
 </html>
