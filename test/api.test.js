@@ -452,7 +452,7 @@ test('foto.baca: hasil AI dicocokkan dengan nomor dada, nilai di luar batas dita
   jawab({ baris: [{ noDada: '01', putaran: 5, lebih: 120, yakin: 'tinggi' }, { noDada: '2', putaran: 99, lebih: null, yakin: 'rendah', keterangan: 'sakit' }, { noDada: '77', putaran: 4, yakin: 'sedang' }] });
   const r = foto();
   assert.equal(r.ok, true, r.error);
-  assert.deepEqual(r.data.baris[0], { pesertaId: add[0].id, noDada: '1', nama: 'ACHMAD', nilai: { lariPutaran: 5, lariLebih: 120 }, salah: [], keterangan: '', yakin: 'tinggi' });
+  assert.deepEqual(r.data.baris[0], { pesertaId: add[0].id, noDada: '1', nama: 'ACHMAD', nilai: { lariPutaran: 5, lariLebih: 120 }, salah: [], ragu: [], keterangan: '', yakin: 'tinggi' });
   assert.deepEqual(r.data.baris[1].nilai, {});
   assert.deepEqual(r.data.baris[1].salah, ['lariPutaran']);
   assert.deepEqual(r.data.asing, ['77']);
@@ -518,6 +518,45 @@ test('foto.baca otomatis: kop tak terbaca ditebak dari nomor dada, bila ragu adm
   assert.deepEqual(ulang.data.asing, ['<b>']);
   assert.equal(g.net.calls.length, 2, 'cocokkan ulang tanpa memanggil AI');
   assert.equal(g.post({ action: 'foto.cocokkan', pin: keg.pinTestor, kegiatanId: keg.id }).code, 'forbidden');
+});
+
+test('foto.baca A: putaran dihitung dari salinan kotak X, kelebihan jarak berupa teks terbaca, selisih jadi ragu', () => {
+  const { g, add, foto, jawab } = siapFoto();
+  g.props.set('GEMINI_API_KEY', 'k');
+  jawab({ kualitas: 'jelas', baris: [
+    { noDada: '1', kotak: ['X', 'X', 'X', 'X', '-', '-'], putaran: 4, lebih: '150 m', yakin: 'tinggi' },
+    { noDada: '2', kotak: ['X', 'X', 'X', 'X', 'X', ''], putaran: 4, lebih: '20', yakin: 'tinggi' },
+  ] });
+  const r = foto();
+  assert.equal(r.ok, true, r.error);
+  assert.deepEqual(r.data.baris[0].nilai, { lariPutaran: 4, lariLebih: 150 });
+  assert.equal(r.data.baris[0].yakin, 'tinggi');
+  assert.deepEqual(r.data.baris[1].nilai, { lariPutaran: 5, lariLebih: 20 }, 'jumlah X yang dipakai, bukan angka putaran AI');
+  assert.deepEqual(r.data.baris[1].ragu, ['lariPutaran']);
+  assert.equal(r.data.baris[1].yakin, 'rendah', 'selisih hitungan menurunkan keyakinan');
+  assert.equal(r.data.baris[1].pesertaId, add[1].id);
+  const kirim = JSON.parse(g.net.calls[0].opts.payload);
+  const teks = kirim.contents[0].parts[0].text;
+  assert.match(teks, /tanda silang \(X\) di satu kotak PUTARAN = peserta sudah menyelesaikan 1 putaran/);
+  assert.match(teks, /KELEBIHAN JARAK/);
+  assert.equal(kirim.generationConfig.responseSchema.properties.baris.items.properties.lebih.type, 'STRING');
+});
+
+test('foto.baca B: angka di luar kisaran wajar jadi ragu, kualitas gambar kurang diteruskan dan dibawa saat cocokkan ulang', () => {
+  const { g, admin, keg, foto, jawab } = siapFoto();
+  g.props.set('GEMINI_API_KEY', 'k');
+  jawab({ kualitas: 'kurang', masalah: 'gambar buram di bagian bawah', baris: [
+    { noDada: '1', pushUp: 98, sitUp: 35, shuttle: 17.5, yakin: 'tinggi' },
+    { noDada: '2', pushUp: 30, sitUp: 31, shuttle: 8, yakin: 'tinggi' },
+  ] });
+  const r = foto({ jenis: 'B' });
+  assert.equal(r.ok, true, r.error);
+  assert.equal(r.data.kualitas, 'kurang');
+  assert.equal(r.data.masalah, 'gambar buram di bagian bawah');
+  assert.deepEqual(r.data.baris.map((x) => [x.ragu, x.yakin]), [[['pushUp'], 'rendah'], [['shuttle'], 'rendah']]);
+  const ulang = admin('foto.cocokkan', { kegiatanId: keg.id, jenis: 'B', gelombang: '1', warna: 'Merah', mentah: r.data.mentah, kualitas: r.data.kualitas, masalah: r.data.masalah }).data;
+  assert.equal(ulang.kualitas, 'kurang');
+  assert.deepEqual(ulang.baris[0].ragu, ['pushUp']);
 });
 
 test('simpan dari foto: log ditandai dan oleh diisi testor kelompok yang valid', () => {

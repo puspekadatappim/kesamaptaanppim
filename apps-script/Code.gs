@@ -156,7 +156,7 @@ const ROUTES = {
   'foto.cocokkan': (req) => {
     needAdmin_(req);
     const det = { jenis: jenisFoto_(req.jenis), gelombang: gelFoto_(req.gelombang), warna: warnaFoto_(req.warna) };
-    return hasilKelompok_(req.kegiatanId, det, mentahFoto_({ baris: req.mentah }), String(req.catatan || ''));
+    return hasilKelompok_(req.kegiatanId, det, mentahFoto_({ baris: req.mentah }), String(req.catatan || ''), mutuFoto_(req));
   },
   'pegawai.list': (req) => { needAdmin_(req); return listPegawai_(); },
   'testor.list': (req) => { needAdmin_(req); return listTestor_(req.kegiatanId); },
@@ -644,6 +644,10 @@ const FOTO_MIME = ['image/jpeg', 'image/png', 'image/webp'];
 
 const FOTO_ROMAWI = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
 const FOTO_ANGKA = ['putaran', 'lebih', 'pushUp', 'sitUp', 'shuttle'];
+const FOTO_KOTAK_PUTARAN = 6;
+const FOTO_KUALITAS = ['jelas', 'kurang'];
+// Kisaran umum di lapangan (nilai 100 push up/sit up sekitar 43, shuttle 15,9 dtk); di luar ini AI kemungkinan salah baca.
+const FOTO_WAJAR = { lariPutaran: [1, 6], lariLebih: [0, 599], pushUp: [5, 60], sitUp: [5, 60], shuttle: [13, 32] };
 
 /** Baca satu foto/halaman scan. Jenis, gelombang dan warna boleh kosong: AI membaca kop formulir (mode otomatis). */
 function bacaFoto_(req) {
@@ -671,7 +675,13 @@ function bacaFoto_(req) {
     gelombang: pilih.gelombang || gelFoto_(kepala.gelombang),
     warna: pilih.warna || warnaFoto_(kepala.warna),
   };
-  return hasilKelompok_(req.kegiatanId, det, mentahFoto_(hasil), String((hasil && hasil.catatan) || ''));
+  return hasilKelompok_(req.kegiatanId, det, mentahFoto_(hasil), String((hasil && hasil.catatan) || ''), mutuFoto_(hasil));
+}
+
+/** Penilaian AI atas kejelasan gambar: { kualitas: 'jelas'|'kurang', masalah }. */
+function mutuFoto_(src) {
+  const k = String((src && src.kualitas) || '').trim().toLowerCase();
+  return { kualitas: FOTO_KUALITAS.indexOf(k) >= 0 ? k : 'jelas', masalah: String((src && src.masalah) || '').slice(0, 160) };
 }
 
 function anggotaKelompok_(kegiatanId, gel, warna) {
@@ -699,18 +709,34 @@ function warnaFoto_(v) {
   return WARNA_ROMPI.filter((w) => kunci(w) === k)[0] || '';
 }
 
-/** Baris mentah hasil AI yang sudah dibersihkan, agar bisa dicocokkan ulang tanpa memanggil AI lagi. */
+/** Angka pertama dalam teks ("150 m", "17,5", 12) atau null. */
+function angkaFoto_(v) {
+  if (v === null || v === undefined || v === '') return null;
+  if (typeof v === 'number') return isFinite(v) ? v : null;
+  const m = String(v).replace(',', '.').match(/-?\d+(?:\.\d+)?/);
+  return m ? Number(m[0]) : null;
+}
+
+/** Baris mentah hasil AI yang sudah dibersihkan, agar bisa dicocokkan ulang tanpa memanggil AI lagi.
+    Putaran dihitung sendiri dari salinan 6 kotak (lebih andal daripada AI menghitung); bila berbeda dengan
+    angka putaran dari AI, baris ditandai selisih. */
 function mentahFoto_(hasil) {
-  const angka = (v) => {
-    if (v === null || v === undefined || v === '') return null;
-    const x = Number(String(v).replace(',', '.'));
-    return isFinite(x) ? x : null;
-  };
+  const tanda = (x) => String(x === null || x === undefined ? '' : x).trim();
+  const setrip = /^[-–—_.]+$/;
   return (Array.isArray(hasil && hasil.baris) ? hasil.baris : []).slice(0, FOTO_MAKS_BARIS)
     .filter((r) => r && typeof r === 'object')
     .map((r) => {
       const o = { noDada: String(r.noDada === null || r.noDada === undefined ? '' : r.noDada).trim().slice(0, 10) };
-      FOTO_ANGKA.forEach((k) => { o[k] = angka(r[k]); });
+      FOTO_ANGKA.forEach((k) => { o[k] = angkaFoto_(r[k]); });
+      o.selisih = r.selisih === true;
+      if (Array.isArray(r.kotak) && r.kotak.length) {
+        const kotak = r.kotak.slice(0, FOTO_KOTAK_PUTARAN).map(tanda);
+        if (kotak.some((x) => x !== '')) {
+          const hitung = kotak.filter((x) => x !== '' && !setrip.test(x)).length;
+          if (o.putaran !== null && o.putaran !== hitung) o.selisih = true;
+          o.putaran = hitung;
+        }
+      }
       o.keterangan = String(r.keterangan || '').slice(0, 100);
       o.yakin = FOTO_YAKIN.indexOf(r.yakin) >= 0 ? r.yakin : 'rendah';
       return o;
@@ -718,7 +744,8 @@ function mentahFoto_(hasil) {
 }
 
 /** Lengkapi deteksi (jenis dari isi kolom, kelompok dari nomor dada yang cocok), lalu cocokkan; bila masih ragu, minta admin memilih. */
-function hasilKelompok_(kegiatanId, det, mentah, catatan) {
+function hasilKelompok_(kegiatanId, det, mentah, catatan, mutu) {
+  const m = mutu || mutuFoto_({});
   const d = { jenis: det.jenis, gelombang: det.gelombang, warna: det.warna };
   if (!d.jenis) {
     const ada = (ks) => mentah.some((r) => ks.some((k) => r[k] !== null));
@@ -734,7 +761,7 @@ function hasilKelompok_(kegiatanId, det, mentah, catatan) {
   if (!d.jenis || !kelompok.length) {
     const kurang = [!d.jenis && 'jenis formulir', !d.gelombang && 'gelombang', !d.warna && 'warna'].filter(Boolean);
     return {
-      perluPilih: true, deteksi: d, mentah: mentah, catatan: catatan.slice(0, 200),
+      perluPilih: true, deteksi: d, mentah: mentah, catatan: catatan.slice(0, 200), kualitas: m.kualitas, masalah: m.masalah,
       pesan: kurang.length ? 'Kop formulir tidak terbaca jelas (' + kurang.join(', ') + '). Pilih manual lalu cocokkan.'
         : 'Tidak ada peserta di gelombang ' + d.gelombang + ' warna ' + d.warna + '. Periksa pilihan lalu cocokkan.',
     };
@@ -744,6 +771,8 @@ function hasilKelompok_(kegiatanId, det, mentah, catatan) {
   out.gelombang = d.gelombang;
   out.warna = d.warna;
   out.mentah = mentah;
+  out.kualitas = m.kualitas;
+  out.masalah = m.masalah;
   return out;
 }
 
@@ -767,16 +796,33 @@ function tebakKelompok_(kegiatanId, d, mentah) {
   return { gelombang: String(bagian[0]), warna: bagian[1] };
 }
 
+/** Aturan baca tabel per jenis formulir (urutan kolom sesuai cetakan aplikasi). Kunci tanda X diberikan di awal. */
+function aturanFoto_(jenis) {
+  const a = 'FORMULIR A (lari 12 menit). Kolom dari kiri: NO DADA | NAMA TARUNA | JENIS KELAMIN (L/P, abaikan) | PUTARAN (6 kotak kecil) | KELEBIHAN JARAK | KETERANGAN | TTD.\n' +
+    'PENTING: satu tanda silang (X) di satu kotak PUTARAN = peserta sudah menyelesaikan 1 putaran (600 m). Setrip (-) atau kotak kosong = bukan putaran.\n' +
+    'kotak = isi 6 kotak PUTARAN dari kiri ke kanan, satu item per kotak: "X" (juga untuk centang/garis miring/coretan), "-" untuk setrip, "" bila kosong. putaran = jumlah "X".\n' +
+    'lebih = tulisan di kolom KELEBIHAN JARAK (meter, biasanya 0-599), salin persis seperti tertulis; kosong = "". Jangan tertukar dengan kolom KETERANGAN.';
+  const b = 'FORMULIR B. Kolom dari kiri: NO DADA | NAMA TARUNA | PUSH UP | SIT UP | SHUTTLE RUN | KETERANGAN | TTD.\n' +
+    'pushUp = angka PUSH UP, sitUp = angka SIT UP (bilangan bulat, biasanya 10-60); shuttle = SHUTTLE RUN dalam detik (biasanya 14-30, koma = titik desimal).';
+  if (jenis === 'A') return a;
+  if (jenis === 'B') return b;
+  return a + '\n' + b + '\nKolom milik formulir lain = null.';
+}
+
+function aturanUmumFoto_() {
+  return 'Satu item "baris" untuk tiap baris yang punya nomor tercetak di kolom NO DADA. Baca baris demi baris, jangan menggeser angka ke baris lain.\n' +
+    'Angka dicoret lalu ditulis ulang: pakai yang terakhir. Kosong, setrip, atau tidak terbaca = null; jangan menebak.\n' +
+    'yakin: "tinggi" HANYA bila setiap digit di baris itu terbaca tanpa ragu; "sedang" bila ada digit yang mirip angka lain (1/7, 3/8, 5/6, 0/6); "rendah" bila meragukan.\n' +
+    'kualitas = "kurang" bila gambar buram, gelap, silau, miring, terpotong, atau banyak tulisan sulit dibaca, dan sebutkan alasannya singkat di "masalah"; selain itu "jelas".\n' +
+    'keterangan = isi kolom KETERANGAN singkat. Abaikan NAMA, TTD, kop surat, dan catatan cetak.';
+}
+
 /** Template tetap (ringkas, hemat token) untuk formulir A/B cetakan aplikasi ini; AI tidak punya memori antar-panggilan. */
 function promptOtomatis_() {
   return 'Foto/scan formulir ujian kesamaptaan taruna PPI Madiun yang dicetak lalu diisi tangan testor.\n' +
     'KOP: judul FORMULIR UJIAN KESAMAPTAAN "A" (LARI 12 MENIT) atau "B"; baris "GELOMBANG: <angka romawi>" dan "WARNA NO. DADA: <warna>".\n' +
     'kepala.jenis = "A" atau "B"; kepala.gelombang = angka romawi persis tertulis; kepala.warna = warna persis tertulis; tak terbaca = "".\n' +
-    'TABEL: satu item "baris" untuk tiap baris yang punya nomor di kolom NO DADA (tercetak).\n' +
-    'A: kolom PUTARAN 6 kotak, putaran = jumlah kotak bertanda X (setrip/kosong tidak dihitung); lebih = KELEBIHAN JARAK dalam meter 0-599.\n' +
-    'B: pushUp = PUSH UP, sitUp = SIT UP (bulat); shuttle = SHUTTLE RUN dalam detik (koma = titik desimal).\n' +
-    'Kolom milik formulir lain = null. Angka dicoret lalu ditulis ulang: pakai yang terakhir. Kosong/setrip/tak terbaca = null, jangan menebak.\n' +
-    'yakin: rendah bila meragukan, sedang bila cukup jelas, tinggi bila sangat jelas. keterangan = isi kolom KETERANGAN singkat. Abaikan NAMA, TTD dan kop surat.';
+    aturanFoto_('') + '\n' + aturanUmumFoto_();
 }
 
 /** Penyedia AI yang aktif beserta kredensialnya dari Properti skrip; galat setup bila belum lengkap. */
@@ -800,27 +846,21 @@ function penyediaAi_() {
 
 function promptFoto_(jenis, gel, warna, kelompok) {
   const nomor = kelompok.map((p) => String(p.noDada)).sort((a, b) => Number(a) - Number(b) || a.localeCompare(b)).join(', ');
-  const umum = 'Foto ini adalah formulir ujian kesamaptaan taruna yang dicetak lalu diisi tangan oleh testor. ' +
+  return 'Foto/scan formulir ujian kesamaptaan taruna PPI Madiun yang dicetak lalu diisi tangan testor. ' +
     'Gelombang ' + gel + ', warna nomor dada ' + warna + '. Nomor dada yang tercetak di kolom NO DADA seharusnya: ' + nomor + '.\n' +
-    'Aturan: baca setiap baris tabel yang punya nomor dada. Ambil nomor dada dari kolom NO DADA (tercetak). ' +
-    'Bila angka dicoret lalu ditulis ulang, pakai angka terakhir. Sel kosong, setrip atau tidak terbaca = null; jangan menebak. ' +
-    'Isi "yakin" dengan rendah bila tulisan meragukan, sedang bila cukup jelas, tinggi bila sangat jelas. ' +
-    'Abaikan kolom NAMA, TTD, kop, dan catatan cetak. Tulis isi kolom KETERANGAN apa adanya (singkat).';
-  if (jenis === 'A') {
-    return umum + '\nFormulir A (lari 12 menit): kolom PUTARAN berisi 6 kotak; setiap kotak bertanda silang (X) = 1 putaran 600 meter, ' +
-      'kotak bertanda setrip (-) atau kosong tidak dihitung. "putaran" = jumlah kotak bertanda X. ' +
-      '"lebih" = angka di kolom KELEBIHAN JARAK dalam meter (bilangan bulat 0-599).';
-  }
-  return umum + '\nFormulir B: "pushUp" = angka di kolom PUSH UP, "sitUp" = angka di kolom SIT UP (bilangan bulat), ' +
-    '"shuttle" = waktu di kolom SHUTTLE RUN dalam detik (boleh desimal, koma = titik desimal).';
+    aturanFoto_(jenis) + '\n' + aturanUmumFoto_();
 }
 
 function skemaFoto_(jenis, gaya) {
   const json = gaya === 'json';
   const t = (tipe) => (json ? tipe.toLowerCase() : tipe);
-  const angka = (tipe) => (json ? { type: [t(tipe), 'null'] } : { type: tipe, nullable: true });
-  const kolomA = { putaran: angka('INTEGER'), lebih: angka('INTEGER') };
-  const kolomB = { pushUp: angka('INTEGER'), sitUp: angka('INTEGER'), shuttle: angka('NUMBER') };
+  const boleh = (tipe) => (json ? { type: [t(tipe), 'null'] } : { type: tipe, nullable: true });
+  const kolomA = {
+    kotak: { type: t('ARRAY'), items: { type: t('STRING') } },
+    putaran: boleh('INTEGER'),
+    lebih: boleh('STRING'),
+  };
+  const kolomB = { pushUp: boleh('INTEGER'), sitUp: boleh('INTEGER'), shuttle: boleh('NUMBER') };
   const nilai = jenis === 'A' ? kolomA : jenis === 'B' ? kolomB : Object.assign({}, kolomA, kolomB);
   const kepala = jenis ? {} : {
     kepala: {
@@ -831,6 +871,8 @@ function skemaFoto_(jenis, gaya) {
   return {
     type: t('OBJECT'),
     properties: Object.assign({}, kepala, {
+      kualitas: { type: t('STRING'), enum: FOTO_KUALITAS },
+      masalah: { type: t('STRING') },
       baris: {
         type: t('ARRAY'),
         items: {
@@ -844,7 +886,7 @@ function skemaFoto_(jenis, gaya) {
       },
       catatan: { type: t('STRING') },
     }),
-    required: jenis ? ['baris'] : ['kepala', 'baris'],
+    required: jenis ? ['kualitas', 'baris'] : ['kepala', 'kualitas', 'baris'],
   };
 }
 
@@ -944,15 +986,21 @@ function cocokkanFoto_(jenis, kelompok, hasil) {
     terlihat.add(p.id);
     const nilai = {};
     const salah = [];
+    const ragu = [];
     Object.keys(peta).forEach((field) => {
       const v = r[peta[field]];
       if (v === null || v === undefined || v === '') return;
-      try { nilai[field] = clean_(field, v); } catch (e) { salah.push(field); }
+      try { nilai[field] = clean_(field, v); } catch (e) { salah.push(field); return; }
+      const w = FOTO_WAJAR[field];
+      if (w && (nilai[field] < w[0] || nilai[field] > w[1])) ragu.push(field);
     });
+    if (r.selisih && ragu.indexOf('lariPutaran') < 0) ragu.push('lariPutaran');
+    let yakin = FOTO_YAKIN.indexOf(r.yakin) >= 0 ? r.yakin : 'rendah';
+    if (ragu.length) yakin = 'rendah';
     baris.push({
-      pesertaId: p.id, noDada: p.noDada, nama: p.nama, nilai: nilai, salah: salah,
+      pesertaId: p.id, noDada: p.noDada, nama: p.nama, nilai: nilai, salah: salah, ragu: ragu,
       keterangan: String(r.keterangan || '').slice(0, 100),
-      yakin: FOTO_YAKIN.indexOf(r.yakin) >= 0 ? r.yakin : 'rendah',
+      yakin: yakin,
     });
   });
   const hilang = kelompok.filter((p) => !terlihat.has(p.id)).map((p) => ({ pesertaId: p.id, noDada: p.noDada, nama: p.nama }));

@@ -98,6 +98,11 @@ Lalu terapkan versi baru deployment (lihat *Memperbarui*).
    (ketuk gambar untuk memperbesar) dan mengoreksi, lalu **Simpan yang dicentang** per lembar atau **Simpan semua yang siap**.
    Simpanan tercatat di sheet Log sebagai *Admin (foto formulir)*, dan kolom seleksior memakai testor kelompok itu. Foto/PDF tidak disimpan.
    AI tidak punya memori antar-lembar; yang dipakai adalah template tetap formulir aplikasi ini (prompt ringkas) agar hemat token.
+   Formulir A: AI diberi tahu bahwa satu tanda X di kotak PUTARAN = 1 putaran (600 m) dan menyalin isi tiap kotak; aplikasi
+   menghitung sendiri jumlah X dan membaca kolom KELEBIHAN JARAK (mis. "150 m" menjadi 150).
+   Keyakinan dinilai AI sendiri dan bisa keliru. Karena itu: gambar yang buram/gelap (dicek di HP) atau dinilai AI kurang jelas
+   diberi peringatan kuning dan tidak ada baris yang dicentang otomatis; angka di luar kisaran umum (push up/sit up 5–60,
+   shuttle 13–32 dtk) atau hitungan kotak X yang tidak cocok ditandai kuning dan tidak dicentang otomatis.
 8. Admin mencetak lembar, atau **Export arsip semua peserta** (satu file HTML berisi seluruh lembar dan TTD, bisa dicetak ke PDF), dan per peserta dan mengunduh rekap CSV.
 
 ## Siapa mengetes siapa

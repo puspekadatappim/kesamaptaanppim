@@ -155,7 +155,7 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
       const baris = nomor.map((no, i) => (i === 1 ? { noDada: no, pushUp: 30, sitUp: 40, shuttle: 19.5, yakin: 'rendah' }
         : i === 2 ? { noDada: no, pushUp: 500, sitUp: 41, shuttle: 18, yakin: 'tinggi' }
           : { noDada: no, pushUp: 40 + i, sitUp: 45, shuttle: 17.2, yakin: 'tinggi', keterangan: i === 0 ? 'ok' : '' }));
-      return jawabCf({ kepala: { jenis: 'B', gelombang: 'II', warna: 'KUNING' }, baris: [...baris, { noDada: '99', pushUp: 1, yakin: 'tinggi' }] });
+      return jawabCf({ kepala: { jenis: 'B', gelombang: 'II', warna: 'KUNING' }, kualitas: 'jelas', baris: [...baris, { noDada: '99', pushUp: 1, yakin: 'tinggi' }] });
     };
     const isiPdf = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 420] /Contents 4 0 R >>'];
     const garis = '20 20 260 380 re S 40 300 m 260 300 l S';
@@ -164,11 +164,25 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
     [...isiPdf, `<< /Length ${garis.length} >>\nstream\n${garis}\nendstream`].forEach((o, i) => { off.push(pdf.length); pdf += `${i + 1} 0 obj\n${o}\nendobj\n`; });
     const xref = pdf.length;
     pdf += `xref\n0 5\n0000000000 65535 f \n${off.map((o) => String(o).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+    // Lembar tajam digambar di kanvas (tabel + angka); gambar 1x1 dipakai sebagai contoh foto buram.
+    const lembarTajam = await pg.evaluate(() => {
+      const cv = document.createElement('canvas'); cv.width = 1200; cv.height = 1600;
+      const c = cv.getContext('2d'); c.fillStyle = '#fff'; c.fillRect(0, 0, 1200, 1600); c.strokeStyle = '#000'; c.fillStyle = '#000'; c.lineWidth = 2; c.font = '28px sans-serif';
+      for (let y = 300; y <= 1500; y += 60) { c.beginPath(); c.moveTo(60, y); c.lineTo(1140, y); c.stroke(); c.fillText(String((y - 300) / 60 + 1), 80, y - 18); c.fillText('42   38   17,5', 600, y - 18); }
+      for (const x of [60, 200, 560, 720, 880, 1140]) { c.beginPath(); c.moveTo(x, 300); c.lineTo(x, 1500); c.stroke(); }
+      c.font = 'bold 40px sans-serif'; c.fillText('FORMULIR UJIAN KESAMAPTAAN "B"', 250, 150); c.fillText('GELOMBANG: II      WARNA NO. DADA: KUNING', 120, 240);
+      return cv.toDataURL('image/png').split(',')[1];
+    });
     await pg.setInputFiles('#foto-file-galeri', [
-      { name: 'lembar.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64') },
+      { name: 'lembar.png', mimeType: 'image/png', buffer: Buffer.from(lembarTajam, 'base64') },
       { name: 'scan.pdf', mimeType: 'application/pdf', buffer: Buffer.from(pdf) },
+      { name: 'buram.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64') },
     ]);
-    await pg.waitForSelector('#foto-hasil .foto-kartu.st-pilih');
+    await pg.waitForFunction(() => document.querySelectorAll('#foto-hasil .foto-kartu.st-pilih').length === 2);
+    const buram = pg.locator('#foto-hasil .foto-kartu', { hasText: 'buram.png' });
+    console.log('peringatan foto buram:', (await buram.locator('.fk-awas').textContent()).trim().slice(0, 60), '| lembar tajam diberi peringatan?', await pg.locator('#foto-hasil .foto-kartu.st-ok .fk-awas').count());
+    if (await pg.locator('#foto-hasil .foto-kartu.st-ok .fk-awas').count()) throw new Error('lembar tajam tidak boleh diberi peringatan buram');
+    await buram.locator('.fk-x').click();
     const kartu = pg.locator('#foto-hasil .foto-kartu.st-ok');
     await kartu.locator('tr[data-id]').first().waitFor();
     const nBaris = await kartu.locator('tr[data-id]').count();
@@ -176,7 +190,7 @@ async function wire(ctx, g, errs, slowWriteMs = 0) {
     console.log('foto otomatis: dikirim', g.net.calls.length, 'kali |', (await kartu.locator('.fk-st').textContent()).trim(), '|', nBaris, 'baris |', nCentang, 'dicentang |', (await kartu.locator('.foto-peringatan').textContent()).replace(/\s+/g, ' ').trim());
     if (nCentang !== nBaris - 2) throw new Error('baris ragu/salah tidak boleh dicentang otomatis');
     if (/seharusnya|Nama Uji|Achmad/.test(promptFoto[0])) throw new Error('prompt otomatis tidak boleh memuat daftar nomor/nama');
-    const pilih = pg.locator('#foto-hasil .foto-kartu.st-pilih');
+    const pilih = pg.locator('#foto-hasil .foto-kartu.st-pilih', { hasText: 'scan.pdf' });
     console.log('halaman PDF:', (await pilih.locator('.fk-judul b').textContent()).trim(), '|', (await pilih.locator('.fk-pesan').textContent()).trim());
     await pilih.locator('select[data-k="jenis"]').selectOption('B');
     await pilih.locator('select[data-k="gelombang"]').selectOption('2');

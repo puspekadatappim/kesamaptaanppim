@@ -468,3 +468,6 @@ h1{font-size:clamp(26px,4vw,36px)}
   .brand > div{overflow:hidden}
   .top{padding-top:calc(env(safe-area-inset-top,0px) + 10px);padding-bottom:10px}
 }
+.fk-awas{margin:8px 0 0;padding:8px 10px;border-radius:8px;background:light-dark(#fff4cc,#3a3010);border:1px solid var(--yellow);font-size:14px;font-weight:500}
+.foto-tabel td.ragu input{background:light-dark(#fff4cc,#3a3010);border-color:var(--warn)}
+.ragu-ket{color:var(--warn);font-weight:600}

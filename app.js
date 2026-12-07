@@ -1633,6 +1633,45 @@ function keJpeg(sumber, w, h) {
   ctx.drawImage(sumber, 0, 0, cv.width, cv.height);
   return cv.toDataURL('image/jpeg', FOTO_KUALITAS);
 }
+/** Perkiraan cepat kejelasan gambar di HP (sebelum dikirim): terlalu gelap atau buram (varians Laplacian). */
+const MUTU_SISI = 480;
+const MUTU_GELAP = 90; // rata-rata kecerahan 0-255; kertas putih yang cukup terang jauh di atas ini
+const MUTU_BURAM = 300; // varians Laplacian pada sisi 480 px; cetakan tajam ±4.000, blur 2 px ±240
+function cekMutuGambar(dataUrl) {
+  return new Promise((ok) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const skala = Math.min(1, MUTU_SISI / Math.max(img.naturalWidth, img.naturalHeight));
+        const w = Math.max(3, Math.round(img.naturalWidth * skala));
+        const h = Math.max(3, Math.round(img.naturalHeight * skala));
+        const cv = document.createElement('canvas');
+        cv.width = w;
+        cv.height = h;
+        const ctx = cv.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(img, 0, 0, w, h);
+        const d = ctx.getImageData(0, 0, w, h).data;
+        const abu = new Float32Array(w * h);
+        let total = 0;
+        for (let i = 0; i < w * h; i++) { abu[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]; total += abu[i]; }
+        let n = 0; let jumlah = 0; let kuadrat = 0;
+        for (let y = 1; y < h - 1; y++) {
+          for (let x = 1; x < w - 1; x++) {
+            const i = y * w + x;
+            const lap = 4 * abu[i] - abu[i - 1] - abu[i + 1] - abu[i - w] - abu[i + w];
+            jumlah += lap; kuadrat += lap * lap; n++;
+          }
+        }
+        const terang = total / (w * h);
+        const varians = n ? kuadrat / n - (jumlah / n) ** 2 : 0;
+        const masalah = [terang < MUTU_GELAP && 'terlalu gelap', varians < MUTU_BURAM && 'tampak buram'].filter(Boolean);
+        ok(masalah.length ? `Gambar ${masalah.join(' dan ')}.` : '');
+      } catch { ok(''); }
+    };
+    img.onerror = () => ok('');
+    img.src = dataUrl;
+  });
+}
 function kecilkanFoto(file) {
   return new Promise((ok, gagal) => {
     const url = URL.createObjectURL(file);
@@ -1698,8 +1737,9 @@ async function onFotoFile(e) {
   prosesAntrean();
 }
 function tambahItem(gambar, label) {
-  const it = { id: 'f' + (++FOTO.n), label, gambar, status: 'antri', hasil: null, pesan: '' };
+  const it = { id: 'f' + (++FOTO.n), label, gambar, status: 'antri', hasil: null, pesan: '', mutu: '' };
   FOTO.item.push(it);
+  cekMutuGambar(gambar).then((m) => { if (m && it.status !== 'tersimpan') { it.mutu = m; renderKartu(it); } });
   const el = document.createElement('div');
   el.dataset.fid = it.id;
   $('#foto-hasil').append(el);
@@ -1758,28 +1798,31 @@ function pilihKelompokHtml(d) {
     `<select data-k="warna" aria-label="Warna"><option value="">Warna?</option>${opsi(warnaFoto(gel), d.warna || '')}</select>` +
     `<button type="button" data-aksi="cocok">Cocokkan</button></div>`;
 }
-function tabelHasilHtml(h) {
+const FOTO_RAGU = { lariPutaran: 'hitungan kotak X berbeda / di luar 1–6', lariLebih: 'di luar 0–599 m', pushUp: 'di luar kisaran umum 5–60', sitUp: 'di luar kisaran umum 5–60', shuttle: 'di luar kisaran umum 13–32 dtk' };
+function tabelHasilHtml(h, kurangJelas) {
   const kolom = FOTO_KOLOM[h.jenis];
   const baris = h.baris.map((r) => {
+    const ragu = r.ragu || [];
     const p = effective(r.pesertaId) || {};
     const isi = kolom.some(([f]) => r.nilai[f] !== undefined);
     const beda = kolom.some(([f]) => r.nilai[f] !== undefined && r.nilai[f] !== p[f]);
-    const centang = isi && beda && r.yakin !== 'rendah' && !r.salah.length;
-    const sel = kolom.map(([f, label, bulat]) => `<td class="${r.salah.includes(f) ? 'salah' : ''}"><input data-f="${f}" inputmode="${bulat ? 'numeric' : 'decimal'}" value="${esc(r.nilai[f] ?? '')}" aria-label="${esc(label)} nomor ${esc(r.noDada)}"><small>sistem: ${esc(p[f] ?? '–')}</small></td>`).join('');
+    const centang = !kurangJelas && isi && beda && r.yakin !== 'rendah' && !r.salah.length;
+    const sel = kolom.map(([f, label, bulat]) => `<td class="${r.salah.includes(f) ? 'salah' : ragu.includes(f) ? 'ragu' : ''}"${ragu.includes(f) ? ` title="Perlu dicek: ${esc(FOTO_RAGU[f] || '')}"` : ''}><input data-f="${f}" inputmode="${bulat ? 'numeric' : 'decimal'}" value="${esc(r.nilai[f] ?? '')}" aria-label="${esc(label)} nomor ${esc(r.noDada)}"><small>sistem: ${esc(p[f] ?? '–')}</small></td>`).join('');
     return `<tr data-id="${esc(r.pesertaId)}"><td><input type="checkbox" data-pilih ${centang ? 'checked' : ''} aria-label="Simpan nomor ${esc(r.noDada)}"></td><td>${bib(p.noDada ? p : { warna: h.warna, noDada: r.noDada })}</td>` +
-      `<td class="name">${esc(r.nama)}${r.keterangan ? `<br><small>Ket: ${esc(r.keterangan)}</small>` : ''}</td>${sel}<td><span class="yakin yakin-${esc(r.yakin)}">${esc(r.yakin)}</span></td></tr>`;
+      `<td class="name">${esc(r.nama)}${r.keterangan ? `<br><small>Ket: ${esc(r.keterangan)}</small>` : ''}${ragu.length ? `<br><small class="ragu-ket">Cek: ${ragu.map((f) => esc(FOTO_RAGU[f] || f)).join('; ')}</small>` : ''}</td>${sel}<td><span class="yakin yakin-${esc(r.yakin)}">${esc(r.yakin)}</span></td></tr>`;
   }).join('');
   const testor = FOTO_POS[h.jenis].map((pos) => { const t = S.tugas.find((x) => x.id === testorIdKelompok(pos, h.warna)); return t ? `${POS[pos].label}: ${esc(t.nama)}` : ''; }).filter(Boolean).join(' · ');
   const peringatan = [
     h.hilang.length ? `Tidak terbaca: nomor ${h.hilang.map((x) => esc(x.noDada)).join(', ')}.` : '',
     h.asing.length ? `Bukan anggota kelompok ini (diabaikan): ${h.asing.map(esc).join(', ')}.` : '',
     h.baris.some((r) => r.salah.length) ? 'Kotak merah = angka di luar batas wajar, perbaiki atau kosongkan.' : '',
+    h.baris.some((r) => (r.ragu || []).length) ? 'Kotak kuning = angka tidak biasa (atau hitungan kotak X tidak cocok); cocokkan dengan gambar.' : '',
     h.catatan ? `Catatan AI: ${esc(h.catatan)}` : '',
   ].filter(Boolean).map((t) => `<li>${t}</li>`).join('');
   return (peringatan ? `<ul class="foto-peringatan">${peringatan}</ul>` : '') +
-    `<div class="tbl-wrap"><table class="foto-tabel"><thead><tr><th>Simpan</th><th>Dada</th><th>Nama</th>${kolom.map(([, label]) => `<th>${esc(label)}</th>`).join('')}<th>Yakin</th></tr></thead><tbody>${baris}</tbody></table></div>` +
-    `<p class="note">Baris berkeyakinan rendah tidak dicentang otomatis. Nilai yang disimpan menimpa nilai di sistem${testor ? `; seleksior: ${testor}` : ''}.</p>` +
-    `<div class="aksi"><button type="button" class="primary" data-aksi="simpan">Simpan yang dicentang</button><button type="button" data-aksi="hapus">Buang</button></div>`;
+    `<div class="tbl-wrap"><table class="foto-tabel"><thead><tr><th>Simpan</th><th>Dada</th><th>Nama</th>${kolom.map(([, label]) => `<th>${esc(label)}</th>`).join('')}<th>Yakin (AI)</th></tr></thead><tbody>${baris}</tbody></table></div>` +
+    `<p class="note">Keyakinan dinilai AI sendiri dan bisa keliru: selalu bandingkan angka dengan gambar. ${kurangJelas ? 'Karena gambar kurang jelas, tidak ada baris yang dicentang otomatis.' : 'Baris berkeyakinan rendah tidak dicentang otomatis.'} Nilai yang disimpan menimpa nilai di sistem${testor ? `; seleksior: ${testor}` : ''}.</p>` +
+    `<div class="aksi"><button type="button" class="primary" data-aksi="simpan">Simpan yang dicentang</button><button type="button" data-aksi="ulang">Baca ulang</button><button type="button" data-aksi="hapus">Buang</button></div>`;
 }
 function renderKartu(it) {
   const el = $(`#foto-hasil [data-fid="${it.id}"]`);
@@ -1791,12 +1834,16 @@ function renderKartu(it) {
   const thumb = it.gambar ? `<img class="fk-thumb" src="${esc(it.gambar)}" alt="Gambar ${esc(it.label)}, ketuk untuk memperbesar" data-zoom>` : '';
   const kepala = `<div class="fk-head">${thumb}<div class="fk-judul"><b>${esc(it.label)}</b><span class="fk-st">${esc(FOTO_STATUS[it.status])}${kelompok}</span></div>` +
     (it.status === 'baca' ? '' : `<button type="button" class="fk-x" data-aksi="hapus" aria-label="Buang ${esc(it.label)}">×</button>`) + '</div>';
+  const kurangJelas = Boolean(h && h.kualitas === 'kurang');
+  const mutu = [kurangJelas && `Menurut AI gambar kurang jelas${h.masalah ? `: ${h.masalah}` : ''}.`, it.mutu].filter(Boolean);
+  const awas = mutu.length && it.status !== 'tersimpan' && it.status !== 'gagal'
+    ? `<p class="fk-awas">${esc(mutu.join(' '))} Angka bisa keliru walau keyakinan tinggi; periksa setiap baris, atau foto/scan ulang lebih dekat, lurus, dan terang.</p>` : '';
   let isi = '';
   if (it.status === 'gagal') isi = `<p class="fk-pesan">${esc(it.pesan)}</p><div class="aksi"><button type="button" data-aksi="ulang">Baca ulang</button></div>`;
   else if (it.status === 'tersimpan') isi = `<p class="fk-pesan ok">${esc(it.pesan)}</p>`;
   else if (it.status === 'pilih') isi = `<p class="fk-pesan">${esc(it.pesan)}</p>${pilihKelompokHtml(d)}`;
-  else if (it.status === 'ok') isi = `<details class="fk-ubah"><summary>Kelompok salah? Ubah</summary>${pilihKelompokHtml(d)}</details>${tabelHasilHtml(h)}`;
-  el.innerHTML = kepala + isi;
+  else if (it.status === 'ok') isi = `<details class="fk-ubah"><summary>Kelompok salah? Ubah</summary>${pilihKelompokHtml(d)}</details>${tabelHasilHtml(h, kurangJelas || Boolean(it.mutu))}`;
+  el.innerHTML = kepala + awas + isi;
 }
 function renderFotoBar() {
   const wadah = $('#foto-hasil');
@@ -1821,7 +1868,8 @@ async function cocokkanUlang(it, el) {
   btn.disabled = true;
   try {
     const mentah = (it.hasil && it.hasil.mentah) || [];
-    terimaHasil(it, await Api.call('foto.cocokkan', { pin: pin(), kegiatanId: S.kid, ...k, mentah, catatan: (it.hasil && it.hasil.catatan) || '' }));
+    const h0 = it.hasil || {};
+    terimaHasil(it, await Api.call('foto.cocokkan', { pin: pin(), kegiatanId: S.kid, ...k, mentah, catatan: h0.catatan || '', kualitas: h0.kualitas || '', masalah: h0.masalah || '' }));
     renderKartu(it);
     renderFotoBar();
     fotoMsg(it.status === 'ok' ? `${it.label}: dicocokkan ke gelombang ${it.hasil.gelombang} ${it.hasil.warna}.` : it.pesan);
