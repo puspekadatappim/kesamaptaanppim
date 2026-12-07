@@ -537,7 +537,8 @@ test('foto.baca A: putaran dihitung dari salinan kotak X, kelebihan jarak berupa
   assert.equal(r.data.baris[1].pesertaId, add[1].id);
   const kirim = JSON.parse(g.net.calls[0].opts.payload);
   const teks = kirim.contents[0].parts[0].text;
-  assert.match(teks, /tanda silang \(X\) di satu kotak PUTARAN = peserta sudah menyelesaikan 1 putaran/);
+  assert.match(teks, /satu tanda silang \(X\) = peserta sudah menyelesaikan 1 putaran/);
+  assert.match(teks, /garis horizontal panjang/);
   assert.match(teks, /KELEBIHAN JARAK/);
   assert.equal(kirim.generationConfig.responseSchema.properties.baris.items.properties.lebih.type, 'STRING');
 });
@@ -574,6 +575,20 @@ test('foto.baca A: kelebihan jarak berupa pecahan putaran diubah ke meter, tulis
   assert.equal(r.baris[1].yakin, 'rendah');
   jawab({ kualitas: 'jelas', baris: [{ noDada: '1', kotak: ['X', 'X', 'X'], lebih: '1/4', yakin: 'sedang' }] });
   assert.equal(foto().data.baris[0].nilai.lariLebih, 150);
+});
+
+test('foto.baca A: angka tulisan tangan yang terbaca huruf (Ч60, S6S, y45) dikembalikan ke digit', () => {
+  const { g, foto, jawab } = siapFoto();
+  g.props.set('GEMINI_API_KEY', 'k');
+  const coba = (lebih) => { jawab({ kualitas: 'jelas', baris: [{ noDada: '1', kotak: ['X', 'X', 'X'], lebih, yakin: 'tinggi' }] }); const b = foto().data.baris[0]; return [b.nilai.lariLebih, b.ragu.join()]; };
+  assert.deepEqual(coba('Ч60'), [460, '']);
+  assert.deepEqual(coba('S6S'), [565, '']);
+  assert.deepEqual(coba('y45'), [445, '']);
+  assert.deepEqual(coba('—325'), [325, '']);
+  assert.deepEqual(coba('300 m'), [300, '']);
+  assert.deepEqual(coba('lOO'), [100, '']);
+  assert.deepEqual(coba('3847'), [undefined, ''], 'di luar 0-599 ditolak (kotak merah), bukan dipotong');
+  assert.deepEqual(coba('sakit'), [undefined, 'lariLebih']);
 });
 
 test('foto.baca: jawaban AI terpotong diselamatkan sampai baris utuh terakhir', () => {

@@ -722,6 +722,8 @@ function angkaFoto_(v) {
 
 /** Kelebihan jarak dari tulisan testor: "150", "150 m", atau pecahan putaran ("1/2", "½ ptrn") = bagian dari 600 m. */
 const FOTO_PECAHAN = { '½': [1, 2], '¼': [1, 4], '¾': [3, 4], '⅓': [1, 3], '⅔': [2, 3] };
+// Tulisan tangan angka yang sering terbaca sebagai huruf oleh AI (mis. 460 terbaca "Ч60", 565 terbaca "S6S").
+const FOTO_MIRIP_ANGKA = { y: '4', Y: '4', 'Ч': '4', 'ч': '4', S: '5', s: '5', o: '0', O: '0', D: '0', l: '1', I: '1', i: '1', '|': '1', z: '2', Z: '2', b: '6', G: '6', B: '8', g: '9', q: '9' };
 function lebihFoto_(v) {
   if (v === null || v === undefined || v === '') return null;
   if (typeof v === 'number') return isFinite(v) ? v : null;
@@ -731,7 +733,13 @@ function lebihFoto_(v) {
   if (pecahan.length === 2 && pecahan[1] >= 2 && pecahan[1] <= 10 && pecahan[0] < pecahan[1]) {
     return Math.round((600 * pecahan[0]) / pecahan[1]);
   }
-  return angkaFoto_(t);
+  const tanpaSatuan = t.replace(/["'“”]/g, '').replace(/\s*(m|mtr|meter)\.?$/i, '').replace(/^[-–—_\s]+/, '').replace(/\s+/g, '');
+  if (/^\d+([.,]\d+)?$/.test(tanpaSatuan)) return angkaFoto_(tanpaSatuan);
+  const pola = new RegExp('^[0-9' + Object.keys(FOTO_MIRIP_ANGKA).join('').replace(/[|\\\]^-]/g, '\\$&') + ']+$');
+  if ((/\d/.test(tanpaSatuan) || tanpaSatuan.length >= 2) && pola.test(tanpaSatuan)) {
+    return Number(tanpaSatuan.split('').map((c) => FOTO_MIRIP_ANGKA[c] || c).join(''));
+  }
+  return null; // ada tulisan tapi bukan angka: ditandai ragu dan tulisan aslinya ditampilkan
 }
 
 /** Baris mentah hasil AI yang sudah dibersihkan, agar bisa dicocokkan ulang tanpa memanggil AI lagi.
@@ -817,10 +825,14 @@ function tebakKelompok_(kegiatanId, d, mentah) {
 /** Aturan baca tabel per jenis formulir (urutan kolom sesuai cetakan aplikasi). Kunci tanda X diberikan di awal. */
 function aturanFoto_(jenis) {
   const a = 'FORMULIR A (lari 12 menit). Kolom dari kiri: NO DADA | NAMA TARUNA | JENIS KELAMIN (L/P, abaikan) | PUTARAN (6 kotak kecil) | KELEBIHAN JARAK | KETERANGAN | TTD.\n' +
-    'PENTING: satu tanda silang (X) di satu kotak PUTARAN = peserta sudah menyelesaikan 1 putaran (600 m). Setrip (-) atau kotak kosong = bukan putaran.\n' +
-    'kotak = isi 6 kotak PUTARAN dari kiri ke kanan, satu item per kotak: "X" (juga untuk centang/garis miring/coretan), "-" untuk setrip, "" bila kosong. putaran = jumlah "X".\n' +
-    'lebih = tulisan di kolom KELEBIHAN JARAK, salin persis seperti tertulis: angka meter (mis. "150", "300 m") atau pecahan putaran (mis. "1/2", "1/4"); kosong = "". ' +
-    'Periksa kolom ini di SETIAP baris dengan teliti, termasuk tulisan kecil atau miring. Jangan tertukar dengan kolom KETERANGAN.';
+    'PENTING: satu tanda silang (X) = peserta sudah menyelesaikan 1 putaran (600 m). Tanda X ditulis tangan, kadang kecil, miring, atau melewati garis kotak; hitung jumlah tanda X-nya.\n' +
+    'Kotak sisanya dibiarkan kosong atau diberi SATU garis horizontal panjang dari X terakhir sampai ke kolom KELEBIHAN JARAK. Garis itu bukan putaran dan bukan isi kelebihan jarak.\n' +
+    'kotak = isi 6 kotak PUTARAN dari kiri ke kanan, satu item per kotak: "X", "-" untuk kotak yang dilewati garis, "" bila kosong. putaran = jumlah "X".\n' +
+    'lebih = angka di kolom KELEBIHAN JARAK: hampir selalu angka meter 3 digit 100-599 yang ditulis tangan (mis. "325", "460", "565"), ditulis sebagai DIGIT. ' +
+    'Pada tulisan tangan, angka 4 sering mirip huruf y atau Ч, 5 mirip S, 1 mirip l atau 7, 0 mirip o; tulis sebagai angka. ' +
+    'Angka itu sering ditulis tepat di ujung garis horizontal dari kolom PUTARAN: tetap baca angkanya. Kolom ini terisi pada hampir setiap baris peserta yang berlari; periksa SETIAP baris. ' +
+    'Bila angka dicoret dan ditulis ulang, pakai angka pengganti dan beri yakin "rendah". Jangan tertukar dengan kolom KETERANGAN.\n' +
+    'Baris yang namanya dicoret atau berketerangan SAKIT/IZIN: kotak kosong, putaran dan lebih null, salin keterangannya. Centang di kolom NAMA diabaikan.';
   const b = 'FORMULIR B. Kolom dari kiri: NO DADA | NAMA TARUNA | PUSH UP | SIT UP | SHUTTLE RUN | KETERANGAN | TTD.\n' +
     'pushUp = angka PUSH UP, sitUp = angka SIT UP (bilangan bulat, biasanya 10-60); shuttle = SHUTTLE RUN dalam detik (biasanya 14-30, koma = titik desimal).';
   if (jenis === 'A') return a;
@@ -830,7 +842,7 @@ function aturanFoto_(jenis) {
 
 function aturanUmumFoto_() {
   return 'Satu item "baris" untuk tiap baris yang punya nomor tercetak di kolom NO DADA. Baca baris demi baris, jangan menggeser angka ke baris lain.\n' +
-    'Angka dicoret lalu ditulis ulang: pakai yang terakhir. Kosong, setrip, atau tidak terbaca = null; jangan menebak.\n' +
+    'Angka dicoret lalu ditulis ulang: pakai yang terakhir. Sel kosong atau tidak terbaca = null; jangan menebak.\n' +
     'yakin: "tinggi" HANYA bila setiap digit di baris itu terbaca tanpa ragu; "sedang" bila ada digit yang mirip angka lain (1/7, 3/8, 5/6, 0/6); "rendah" bila meragukan.\n' +
     'kualitas = "kurang" bila gambar buram, gelap, silau, miring, terpotong, atau banyak tulisan sulit dibaca, dan sebutkan alasannya singkat di "masalah"; selain itu "jelas".\n' +
     'keterangan = isi kolom KETERANGAN singkat. Abaikan NAMA, TTD, kop surat, dan catatan cetak.';

@@ -1591,6 +1591,8 @@ const FOTO_MAKS_SISI = 2000;
 const FOTO_KUALITAS = 0.85;
 const FOTO_TIMEOUT_MS = 150000;
 const FOTO_MAKS_HALAMAN = 30;
+const PDF_A4_RASIO = [1.3, 1.7]; // tinggi/lebar halaman tegak: A4 1,414, F4 1,535, scan F4/Legal hingga ±1,6
+const PDF_POTONG = [0.14, 0.83]; // judul + kop mulai ±18%, tabel berakhir ±78% tinggi halaman
 /* pdf.js 3.11.174 (Apache-2.0) disimpan di repo agar tidak bergantung pada CDN; dimuat hanya saat ada PDF. */
 const PDFJS_URL = 'assets/pdfjs/pdf.min.js';
 const PDFJS_WORKER = 'assets/pdfjs/pdf.worker.min.js';
@@ -1709,7 +1711,11 @@ async function tambahPdf(file) {
     for (let i = 1; i <= n; i++) {
       const page = await doc.getPage(i);
       const v1 = page.getViewport({ scale: 1 });
-      const vp = page.getViewport({ scale: Math.min(4, FOTO_MAKS_SISI / Math.max(v1.width, v1.height)) });
+      // Lembar A4 tegak (cetakan aplikasi): ambil judul, kop gelombang/warna, dan tabel saja agar tulisan tangan lebih besar bagi AI.
+      const rasio = v1.height / v1.width;
+      const potong = rasio > PDF_A4_RASIO[0] && rasio < PDF_A4_RASIO[1];
+      const tinggiAmbil = potong ? PDF_POTONG[1] - PDF_POTONG[0] : 1;
+      const vp = page.getViewport({ scale: Math.min(4, FOTO_MAKS_SISI / Math.max(v1.width, v1.height * tinggiAmbil)) });
       const cv = document.createElement('canvas');
       cv.width = Math.round(vp.width);
       cv.height = Math.round(vp.height);
@@ -1717,7 +1723,14 @@ async function tambahPdf(file) {
       ctx.fillStyle = '#fff';
       ctx.fillRect(0, 0, cv.width, cv.height);
       await page.render({ canvasContext: ctx, viewport: vp }).promise;
-      tambahItem(cv.toDataURL('image/jpeg', FOTO_KUALITAS), n > 1 ? `${file.name} · hal. ${i}` : file.name);
+      let hasil = cv;
+      if (potong) {
+        hasil = document.createElement('canvas');
+        hasil.width = cv.width;
+        hasil.height = Math.round(cv.height * tinggiAmbil);
+        hasil.getContext('2d').drawImage(cv, 0, Math.round(cv.height * PDF_POTONG[0]), cv.width, hasil.height, 0, 0, hasil.width, hasil.height);
+      }
+      tambahItem(hasil.toDataURL('image/jpeg', FOTO_KUALITAS), n > 1 ? `${file.name} · hal. ${i}` : file.name);
       page.cleanup();
     }
   } finally { doc.destroy(); }

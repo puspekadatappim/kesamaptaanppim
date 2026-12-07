@@ -103,6 +103,8 @@ Lalu terapkan versi baru deployment (lihat *Memperbarui*).
    "1/2" atau "½" menjadi 300 m, "1/4" menjadi 150 m). Tulisan asli tampil di bawah kotaknya ("tertulis: …") untuk dicocokkan.
    Gangguan jaringan sesaat ke layanan AI dicoba ulang otomatis; jawaban AI yang terpotong diselamatkan sampai baris utuh terakhir.
    Lembar yang gagal bisa dibaca ulang sekaligus lewat **Baca ulang yang gagal**.
+   Template formulir A mengenali kebiasaan testor: garis panjang setelah X terakhir (bukan putaran), tulisan angka yang mirip huruf
+   ("Ч60" = 460, "S6S" = 565), dan baris dicoret/SAKIT. Halaman PDF tegak dipotong ke judul, kop, dan tabel agar tulisan tangan lebih besar bagi AI.
    Keyakinan dinilai AI sendiri dan bisa keliru. Karena itu: gambar yang buram/gelap (dicek di HP) atau dinilai AI kurang jelas
    diberi peringatan kuning dan tidak ada baris yang dicentang otomatis; angka di luar kisaran umum (push up/sit up 5–60,
    shuttle 13–32 dtk) atau hitungan kotak X yang tidak cocok ditandai kuning dan tidak dicentang otomatis.
