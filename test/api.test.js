@@ -754,6 +754,29 @@ test('foto.baca: kuota Cloudflare diingat sampai reset, Groq tanpa mode berpikir
   assert.equal(foto().ok, true, 'teks tambahan setelah JSON tidak menggagalkan');
 });
 
+test('foto.baca: limit token per menit Groq ditunggu lalu dicoba lagi; server yang menjawab "OK" dilaporkan', () => {
+  const { g, foto } = siapFoto();
+  g.props.set('GROQ_API_KEY', 'gq');
+  g.props.set('AI_PENYEDIA', 'groq');
+  const isi = JSON.stringify({ kualitas: 'jelas', baris: [{ noDada: '1', jumlahX: '4', kelebihanJarak: '325', keterangan: '', yakin: 'tinggi' }] });
+  let n = 0;
+  g.net.handler = () => {
+    n += 1;
+    if (n === 1) return { code: 429, body: { error: { message: 'Rate limit reached for model on input tokens per minute (TPM): Limit 6000, Used 5000, Requested 3000. Please try again in 9.5s.' } } };
+    return { code: 200, body: { choices: [{ message: { content: isi }, finish_reason: 'stop' }] } };
+  };
+  const r = foto();
+  assert.equal(r.ok, true, r.error);
+  assert.equal(n, 2);
+  g.net.handler = () => ({ code: 429, body: { error: { message: 'Rate limit reached for model on tokens per day (TPD). Please try again in 1h2m3s.' } } });
+  assert.equal(foto().code, 'busy', 'jeda panjang tidak ditunggu');
+  g.props.set('GITHUB_MODELS_TOKEN', 'gh');
+  g.props.set('AI_PENYEDIA', 'github');
+  g.props.set('AI_CADANGAN', 'tidak');
+  g.net.handler = () => ({ code: 200, body: 'OK' });
+  assert.match(foto().error, /tidak melayani permintaan.*"OK".*GITHUB_MODELS_TOKEN/);
+});
+
 test('simpan dari foto: log ditandai dan oleh diisi testor kelompok yang valid', () => {
   const { g, admin, keg, add } = siapFoto();
   const t = admin('testor.add', { kegiatanId: keg.id, rows: [{ nama: 'Budi', nip: '1', pos: 'A', warna: 'Merah' }, { nama: 'Sri', nip: '2', pos: 'B1', warna: 'Merah' }] }).data;

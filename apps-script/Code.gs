@@ -1166,15 +1166,24 @@ function panggilOpenAi_(ai, prompt, mime, data, skema, coba) {
       max_tokens: ai.maksToken,
     }, ekstra || {})),
   }, judul, coba);
-  let res = kirim(prop.ekstra);
-  let code = res.getResponseCode();
-  let body = {};
-  try { body = JSON.parse(res.getContentText()); } catch (e) { body = {}; }
-  if (code === 400 && prop.ekstra && /reasoning/i.test(JSON.stringify(body))) { // model tidak mengenal opsi berpikir: kirim tanpa opsi
-    res = kirim(null);
+  let ekstra = prop.ekstra;
+  let res;
+  let code;
+  let body;
+  const jalankan = () => {
+    res = kirim(ekstra);
     code = res.getResponseCode();
-    try { body = JSON.parse(res.getContentText()); } catch (e) { body = {}; }
+    try { body = JSON.parse(res.getContentText()); } catch (e) { body = null; }
+  };
+  jalankan();
+  if (code === 400 && ekstra && /reasoning/i.test(JSON.stringify(body))) { ekstra = null; jalankan(); } // model tak mengenal opsi berpikir
+  const tunggu = code === 429 ? jedaLimit_(body) : 0;
+  if (tunggu) { Utilities.sleep(tunggu); jalankan(); } // limit token per menit: tunggu sesuai saran penyedia lalu coba sekali lagi
+  if (code === 200 && (!body || !Array.isArray(body.choices))) {
+    console.error(judul + ' menjawab bukan JSON chat: ' + res.getContentText().slice(0, 120));
+    throw fail_('ai', judul + ' tidak melayani permintaan (jawaban server: "' + res.getContentText().slice(0, 40) + '"). Layanan ini kemungkinan sudah dihentikan; hapus ' + prop.kunci + '.');
   }
+  body = body || {};
   if (code !== 200) {
     const g = body.error || {};
     const pesan = String(g.message || (typeof body.error === 'string' ? body.error : '') || 'HTTP ' + code).slice(0, 200);
@@ -1201,6 +1210,15 @@ function panggilOpenAi_(ai, prompt, mime, data, skema, coba) {
     if (sebab === 'length') throw fail_('ai', 'Jawaban ' + judul + ' terpotong (batas token).');
     throw fail_('ai', 'Jawaban ' + judul + ' tidak bisa dibaca' + (teks.trim() ? '' : ' (kosong)') + (sebab ? ' [' + sebab + ']' : '') + '.');
   }
+}
+
+/** Jeda (ms) dari pesan limit, mis. "Please try again in 12.5s" atau "in 850ms"; 0 bila tidak ada atau lebih dari 45 detik. */
+const AI_JEDA_LIMIT_MAKS_MS = 45000;
+function jedaLimit_(body) {
+  const m = String((body && body.error && body.error.message) || '').match(/try again in\s+(?:(\d+)m)?\s*([\d.]+)\s*(ms|s)\b/i);
+  if (!m) return 0;
+  const ms = Number(m[1] || 0) * 60000 + Number(m[2]) * (m[3].toLowerCase() === 'ms' ? 1 : 1000) + 500;
+  return ms <= AI_JEDA_LIMIT_MAKS_MS ? Math.ceil(ms) : 0;
 }
 
 /** Contoh jawaban dari skema (lebih mudah diikuti model daripada JSON Schema mentah). */
