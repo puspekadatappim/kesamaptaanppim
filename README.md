@@ -54,7 +54,8 @@ cadangannya selama 10 menit, jadi lembar berikutnya tidak menunggu lagi. Kartu h
 Urutannya: `AI_PENYEDIA` (atau Cloudflare), model kedua di penyedia yang sama (`CF_MODEL_CADANGAN`, mis.
 `@cf/meta/llama-4-scout-17b-16e-instruct`, gratis dari kuota yang sama; atau `GEMINI_MODEL_CADANGAN`), lalu penyedia lain yang kuncinya terisi.
 `AI_CADANGAN` (mis. `groq,github,gemini`) membatasi dan mengurutkan penyedia cadangan; isi `tidak` untuk mematikannya.
-`cekAI` menguji semua AI dalam urutan. Kuota harian Cloudflare berlaku per akun, jadi bila habis model Cloudflare kedua langsung dilewati.
+`cekAI` menguji semua AI dalam urutan. Kuota harian Cloudflare berlaku per akun: bila habis, semua model Cloudflare dilewati
+sampai kuota direset pukul 07.00 WIB, jadi lembar berikutnya tidak membuang waktu mencobanya.
 
 **Groq (gratis, cadangan)**: daftar di [console.groq.com](https://console.groq.com) → **API Keys → Create API Key**, isi Properti skrip
 `GROQ_API_KEY`. Model bawaan `meta-llama/llama-4-scout-17b-16e-instruct`; bila Groq memensiunkannya, isi `GROQ_MODEL` dengan model

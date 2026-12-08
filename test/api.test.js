@@ -704,7 +704,7 @@ test('foto.baca: kuota harian Cloudflare melompati model Cloudflare kedua, lalu 
   const kirim = JSON.parse(g.net.calls[2].opts.payload);
   assert.equal(kirim.model, 'openai/gpt-4.1-mini');
   assert.deepEqual(kirim.response_format, { type: 'json_object' });
-  assert.match(kirim.messages[0].content[0].text, /JSON Schema/);
+  assert.match(kirim.messages[0].content[0].text, /persis seperti contoh ini:\n\{"kualitas":"jelas","masalah":"","baris":\[\{"noDada":"","jumlahX":""/);
   assert.match(kirim.messages[0].content[1].image_url.url, /^data:image\/jpeg;base64,/);
   assert.equal(g.net.calls[2].opts.headers.Authorization, 'Bearer gh');
   g.props.set('AI_PENYEDIA', 'groq');
@@ -720,6 +720,38 @@ test('foto.baca: kuota harian Cloudflare melompati model Cloudflare kedua, lalu 
   g.net.handler = () => ({ code: 404, body: { error: { message: 'model not found' } } });
   g.props.set('AI_CADANGAN', 'tidak');
   assert.match(foto().error, /GROQ_MODEL/);
+});
+
+test('foto.baca: kuota Cloudflare diingat sampai reset, Groq tanpa mode berpikir bila didukung, sebab jawaban tak terbaca dijelaskan', () => {
+  const { g, foto } = siapFoto();
+  g.props.set('CF_ACCOUNT_ID', 'b'.repeat(32));
+  g.props.set('CF_API_TOKEN', 't');
+  g.props.set('GROQ_API_KEY', 'gq');
+  g.props.set('GITHUB_MODELS_TOKEN', 'gh');
+  const isi = JSON.stringify({ kualitas: 'jelas', baris: [{ noDada: '1', jumlahX: '4', kelebihanJarak: '325', keterangan: '', yakin: 'tinggi' }] });
+  const groqKirim = [];
+  g.net.handler = (url, opts) => {
+    if (url.includes('cloudflare')) return { code: 429, body: { success: false, errors: [{ code: 3036, message: 'daily free allocation of 10,000 neurons' }] } };
+    if (url.includes('groq')) {
+      const b = JSON.parse(opts.payload);
+      groqKirim.push(b.reasoning_effort);
+      if (b.reasoning_effort) return { code: 400, body: { error: { message: '`reasoning_effort` is not supported with this model' } } };
+      return { code: 200, body: { choices: [{ message: { content: isi }, finish_reason: 'stop' }] } };
+    }
+    return { code: 200, body: { choices: [{ message: { content: null }, finish_reason: 'content_filter' }] } };
+  };
+  const r = foto();
+  assert.equal(r.ok, true, r.error);
+  assert.deepEqual(groqKirim, ['none', undefined], 'opsi berpikir dicoba, lalu dikirim ulang tanpa opsi');
+  assert.match(r.data.ai, /^Groq/);
+  const sebelum = g.net.calls.length;
+  foto();
+  assert.equal(g.net.calls.slice(sebelum).some((c) => c.url.includes('cloudflare')), false, 'Cloudflare tidak dicoba lagi sebelum kuota direset');
+  g.props.set('AI_PENYEDIA', 'github');
+  g.props.set('AI_CADANGAN', 'tidak');
+  assert.match(foto().error, /filter konten/);
+  g.net.handler = () => ({ code: 200, body: { choices: [{ message: { content: isi + '\nSemoga membantu!' }, finish_reason: 'stop' }] } });
+  assert.equal(foto().ok, true, 'teks tambahan setelah JSON tidak menggagalkan');
 });
 
 test('simpan dari foto: log ditandai dan oleh diisi testor kelompok yang valid', () => {

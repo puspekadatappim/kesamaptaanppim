@@ -639,7 +639,8 @@ const CF_MODEL_BAWAAN = '@cf/google/gemma-4-26b-a4b-it';
    memensiunkan model: GROQ_MODEL, GITHUB_MODEL. */
 const OPENAI_KOMPATIBEL = {
   groq: { judul: 'Groq', url: 'https://api.groq.com/openai/v1/chat/completions', kunci: 'GROQ_API_KEY', model: 'GROQ_MODEL',
-    bawaan: 'meta-llama/llama-4-scout-17b-16e-instruct', maksToken: 8000 },
+    // Groq menghitung max_tokens ke limit token per menit; 4.000 cukup untuk ±40 baris. Mode berpikir Qwen dimatikan (hemat token & waktu).
+    bawaan: 'meta-llama/llama-4-scout-17b-16e-instruct', maksToken: 4000, ekstra: { reasoning_effort: 'none' } },
   github: { judul: 'GitHub Models', url: 'https://models.github.ai/inference/chat/completions', kunci: 'GITHUB_MODELS_TOKEN', model: 'GITHUB_MODEL',
     bawaan: 'openai/gpt-4.1-mini', maksToken: 4000 }, // tingkat gratis GitHub Models membatasi keluaran ±4.000 token
 };
@@ -702,7 +703,7 @@ function bacaDenganAi_(daftar, prompt, mime, gambar, jenisSkema) {
   const urut = daftar.filter((ai) => !cache.get(ai.kunci)).concat(daftar.filter((ai) => cache.get(ai.kunci)));
   const mulai = Date.now();
   const galat = [];
-  const habis = [];
+  const habis = daftar.length > 1 ? AI_URUTAN.filter((nama) => cache.get('ai_kuota_' + nama)) : [];
   for (let i = 0; i < urut.length; i++) {
     const ai = urut[i];
     if (habis.indexOf(ai.nama) >= 0) continue;
@@ -720,9 +721,15 @@ function bacaDenganAi_(daftar, prompt, mime, gambar, jenisSkema) {
       console.error('AI ' + ai.label + ' gagal: ' + pesan);
       galat.push({ label: ai.label, code: (e && e.code) || 'ai', pesan: pesan });
       if (urut.length > 1) cache.put(ai.kunci, 'gagal', AI_ISTIRAHAT_DTK);
-      if (e && e.kuotaAkun) habis.push(ai.nama); // kuota harian per akun: model lain di akun yang sama pasti ikut ditolak
+      if (e && e.kuotaAkun) { // kuota harian per akun: model lain di akun itu ikut ditolak sampai direset pukul 00.00 UTC (07.00 WIB)
+        habis.push(ai.nama);
+        const sisa = Math.ceil((86400000 - (Date.now() % 86400000)) / 1000);
+        cache.put('ai_kuota_' + ai.nama, '1', Math.max(60, Math.min(21600, sisa)));
+      }
     }
   }
+  daftar.filter((ai) => habis.indexOf(ai.nama) >= 0 && !galat.some((g) => g.label === ai.label))
+    .forEach((ai) => galat.push({ label: ai.label, code: 'busy', pesan: 'kuota harian habis (dilewati sampai 07.00 WIB)' }));
   if (galat.length === 1) throw fail_(galat[0].code, galat[0].pesan);
   const semuaLimit = galat.length && galat.every((g) => g.code === 'busy');
   throw fail_(semuaLimit ? 'busy' : 'ai', 'Semua AI gagal. ' + galat.map((g) => g.label + ': ' + g.pesan).join(' | ').slice(0, 400));
@@ -1006,6 +1013,9 @@ function jsonDariTeks_(teks) {
   const isi = awal >= 0 ? t.slice(awal).replace(/\s*```\s*$/, '') : '';
   try {
     return JSON.parse(isi);
+  } catch (e) { /* teks tambahan setelah JSON? coba sampai } terakhir */ }
+  try {
+    return JSON.parse(isi.slice(0, isi.lastIndexOf('}') + 1));
   } catch (e) { /* coba selamatkan di bawah */ }
   const tumpuk = [];
   let dalamTeks = false;
@@ -1138,43 +1148,74 @@ function panggilGemini_(key, model, prompt, mime, data, skema, coba) {
     bentuk jawaban dijelaskan lewat skema di prompt. */
 function panggilOpenAi_(ai, prompt, mime, data, skema, coba) {
   if (!/^[A-Za-z0-9._:\/-]+$/.test(ai.model)) throw fail_('setup', 'Nama model ' + ai.label + ' tidak valid.');
-  const judul = OPENAI_KOMPATIBEL[ai.nama].judul;
-  const res = ambilAi_(ai.url, {
+  const prop = OPENAI_KOMPATIBEL[ai.nama];
+  const judul = prop.judul;
+  const kirim = (ekstra) => ambilAi_(ai.url, {
     method: 'post',
     contentType: 'application/json',
     headers: { Authorization: 'Bearer ' + ai.token },
     muteHttpExceptions: true,
-    payload: JSON.stringify({
+    payload: JSON.stringify(Object.assign({
       model: ai.model,
       messages: [{ role: 'user', content: [
-        { type: 'text', text: prompt + '\nJawab HANYA dengan satu objek JSON valid sesuai JSON Schema berikut; semua kolom wajib ada:\n' + JSON.stringify(skema) },
+        { type: 'text', text: prompt + '\nJawab HANYA dengan satu objek JSON valid (tanpa teks lain), semua kolom wajib ada, dengan bentuk persis seperti contoh ini:\n' + JSON.stringify(contohSkema_(skema)) },
         { type: 'image_url', image_url: { url: 'data:' + mime + ';base64,' + data } },
       ] }],
       response_format: { type: 'json_object' },
       temperature: 0,
       max_tokens: ai.maksToken,
-    }),
+    }, ekstra || {})),
   }, judul, coba);
-  const code = res.getResponseCode();
+  let res = kirim(prop.ekstra);
+  let code = res.getResponseCode();
   let body = {};
   try { body = JSON.parse(res.getContentText()); } catch (e) { body = {}; }
+  if (code === 400 && prop.ekstra && /reasoning/i.test(JSON.stringify(body))) { // model tidak mengenal opsi berpikir: kirim tanpa opsi
+    res = kirim(null);
+    code = res.getResponseCode();
+    try { body = JSON.parse(res.getContentText()); } catch (e) { body = {}; }
+  }
   if (code !== 200) {
     const g = body.error || {};
-    const pesan = String(g.message || (typeof body.error === 'string' ? body.error : '') || 'HTTP ' + code).slice(0, 160);
+    const pesan = String(g.message || (typeof body.error === 'string' ? body.error : '') || 'HTTP ' + code).slice(0, 200);
     console.error(judul + ' gagal ' + code + ': ' + pesan);
-    const prop = OPENAI_KOMPATIBEL[ai.nama];
-    if (code === 429) throw fail_('busy', 'Limit ' + judul + ' tercapai. Coba lagi sebentar.');
+    if (code === 429) throw fail_('busy', 'Limit ' + judul + ' tercapai (' + pesan.slice(0, 140) + ').');
     if (code === 401 || code === 403) throw fail_('ai', judul + ' menolak token (periksa ' + prop.kunci + '): ' + pesan);
     if (code === 404) throw fail_('ai', 'Model ' + ai.model + ' tidak ada di ' + judul + '. Isi ' + prop.model + ' dengan model yang bisa membaca gambar.');
-    if (code === 413) throw fail_('bad_request', 'Foto terlalu besar untuk ' + judul + '.');
+    if (code === 413) throw fail_('bad_request', 'Foto terlalu besar untuk ' + judul + ' (' + pesan.slice(0, 120) + ').');
     if (code >= 400 && code < 500) throw fail_('ai', judul + ' menolak permintaan: ' + pesan);
     throw fail_('ai', 'Layanan ' + judul + ' sedang bermasalah.');
   }
   const pilihan = (body.choices || [])[0] || {};
-  const isi = (pilihan.message || {}).content;
+  const msg = pilihan.message || {};
+  const isi = msg.content;
   if (isi && typeof isi === 'object') return isi;
   // Model penalaran (mis. Qwen) bisa menaruh <think>…</think> sebelum JSON; buang agar kurung kurawal di dalamnya tidak terbaca.
-  return jsonDariTeks_(String(isi || '').replace(/<think>[\s\S]*?(<\/think>|$)/gi, ''));
+  const teks = String(isi || '').replace(/<think>[\s\S]*?(<\/think>|$)/gi, '');
+  try {
+    return jsonDariTeks_(teks);
+  } catch (e) {
+    const sebab = pilihan.finish_reason || '';
+    console.error(judul + ' jawaban tak terbaca (finish_reason=' + sebab + ', ' + teks.length + ' huruf): ' + teks.slice(0, 300) + (msg.refusal ? ' | refusal: ' + msg.refusal : ''));
+    if (sebab === 'content_filter' || msg.refusal) throw fail_('ai', judul + ' menolak gambar ini (filter konten).');
+    if (sebab === 'length') throw fail_('ai', 'Jawaban ' + judul + ' terpotong (batas token).');
+    throw fail_('ai', 'Jawaban ' + judul + ' tidak bisa dibaca' + (teks.trim() ? '' : ' (kosong)') + (sebab ? ' [' + sebab + ']' : '') + '.');
+  }
+}
+
+/** Contoh jawaban dari skema (lebih mudah diikuti model daripada JSON Schema mentah). */
+function contohSkema_(sk) {
+  if (!sk) return '';
+  const tipe = Array.isArray(sk.type) ? sk.type[0] : String(sk.type || '').toLowerCase();
+  if (sk.enum) return sk.enum[0];
+  if (tipe === 'object') {
+    const o = {};
+    Object.keys(sk.properties || {}).forEach((k) => { o[k] = contohSkema_(sk.properties[k]); });
+    return o;
+  }
+  if (tipe === 'array') return [contohSkema_(sk.items)];
+  if (tipe === 'integer' || tipe === 'number') return 0;
+  return '';
 }
 
 /** Cocokkan baris hasil AI dengan peserta kelompok lewat nomor dada; nilai di luar batas ditandai, tidak disimpan. */
