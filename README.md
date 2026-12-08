@@ -61,6 +61,10 @@ sampai kuota direset pukul 07.00 WIB, jadi lembar berikutnya tidak membuang wakt
 `GROQ_API_KEY`. Model bawaan `meta-llama/llama-4-scout-17b-16e-instruct`; bila Groq memensiunkannya, isi `GROQ_MODEL` dengan model
 yang bisa membaca gambar (lihat daftar *Vision* di dokumentasi Groq).
 
+**Experiential Labs (gateway, cadangan)**: buat kunci di platform.experientiallabs.ai, isi Properti skrip `EXPLABS_API_KEY`.
+Model bawaan `qwen3.8-27b` (gratis saat promosi). `EXPLABS_MODEL` boleh berisi beberapa model dipisah koma (mis. model Claude lalu
+Qwen), dicoba berurutan; pakai id persis dari daftar model yang ditampilkan `cekAI`. Permintaan dikirim minimal (model + messages) sesuai ketentuan gateway.
+
 **GitHub Models (gratis, cadangan)**: di GitHub buka **Settings → Developer settings → Personal access tokens → Fine-grained tokens →
 Generate new token**, beri izin **Models: Read-only** saja, lalu isi Properti skrip `GITHUB_MODELS_TOKEN`. Model bawaan
 `openai/gpt-4.1-mini`; ganti lewat `GITHUB_MODEL` bila perlu. Batas harian tingkat gratisnya kecil, cukup untuk cadangan.
@@ -75,8 +79,24 @@ Lalu terapkan versi baru deployment (lihat *Memperbarui*).
 ## Memperbarui
 - **Tampilan** (`index.html`, `app.js`, `styles.css`, `scoring.js`, `config.js`): jalankan `npm run bump` lalu push ke `main`; GitHub Pages memperbarui otomatis.
   Layar TV memuat ulang sendiri dalam ±1 menit setelah versi baru tayang; HP testor juga, selama tidak sedang mengetik atau menyimpan.
-- **API** (`apps-script/Code.gs`): tempel ulang di editor Apps Script, lalu **Terapkan → Kelola deployment → edit (ikon pensil) → Versi: Versi baru → Terapkan**.
-  URL `/exec` tetap sama.
+- **API** (`apps-script/Code.gs`): otomatis bila *Pemasangan otomatis Code.gs* di bawah sudah diatur (setiap push ke `main` yang
+  mengubah `apps-script/` memasang `Code.gs` dan memperbarui deployment). Cara manual: tempel ulang di editor Apps Script, lalu
+  **Terapkan → Kelola deployment → edit (ikon pensil) → Versi: Versi baru → Terapkan**. URL `/exec` tetap sama.
+
+### Pemasangan otomatis Code.gs (GitHub Actions + clasp, sekali atur)
+1. Buka [script.google.com/home/usersettings](https://script.google.com/home/usersettings) → **Google Apps Script API: Aktif**.
+2. Di komputer dengan [Node.js](https://nodejs.org) (LTS), buka terminal/Command Prompt dan jalankan
+   `npx @google/clasp@2.4.2 login` → login dengan akun Google pemilik Apps Script → izinkan. Berkas `.clasprc.json` dibuat
+   di folder pengguna (Windows: `C:\Users\<nama>\.clasprc.json`, Mac/Linux: `~/.clasprc.json`).
+3. Repo GitHub → **Settings → Secrets and variables → Actions**:
+   - tab **Secrets** → *New repository secret* `CLASPRC_JSON` = seluruh isi `.clasprc.json`;
+   - tab **Variables** → *New repository variable* `GAS_SCRIPT_ID` = **ID Skrip** (editor Apps Script → Setelan proyek → ID).
+   ID deployment diambil dari URL `/exec` di `config.js`; isi variabel `GAS_DEPLOYMENT_ID` hanya bila berbeda.
+4. Repo → **Actions → apps-script → Run workflow** untuk mencoba. Setelah itu berjalan sendiri setiap `apps-script/` berubah.
+
+Catatan: `clasp push` menimpa SEMUA file di proyek Apps Script dengan isi folder `apps-script/` (file lain di editor terhapus).
+`CLASPRC_JSON` memberi akses ke proyek Apps Script akun itu: simpan hanya sebagai secret, jangan dibagikan; cabut lewat
+[myaccount.google.com/permissions](https://myaccount.google.com/permissions) (aplikasi "clasp") bila bocor. Kolom baru tetap perlu `setup` sekali.
 - Setelah memperbarui `Code.gs` yang menambah kolom (misalnya `urutProdi` di sheet Kegiatan), jalankan `setup` sekali agar judul kolom baru tertulis.
 - Ganti PIN admin: jalankan fungsi `gantiPinAdmin` di editor Apps Script, lihat log.
 

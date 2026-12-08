@@ -1,0 +1,51 @@
+name: apps-script
+# Pasang apps-script/Code.gs + appsscript.json ke proyek Apps Script dan perbarui deployment /exec yang sama,
+# setiap kali folder apps-script berubah di main. Butuh secret CLASPRC_JSON dan variabel GAS_SCRIPT_ID (lihat README).
+on:
+  push:
+    branches: [main]
+    paths: ['apps-script/**', '.github/workflows/apps-script.yml']
+  workflow_dispatch:
+concurrency:
+  group: apps-script
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm test
+      - name: Periksa pengaturan
+        id: cek
+        env:
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+          GAS_SCRIPT_ID: ${{ vars.GAS_SCRIPT_ID }}
+        run: |
+          if [ -z "$CLASPRC_JSON" ] || [ -z "$GAS_SCRIPT_ID" ]; then
+            echo "::warning::Secret CLASPRC_JSON atau variabel GAS_SCRIPT_ID belum diisi; Code.gs tidak dipasang otomatis."
+            echo "siap=0" >> "$GITHUB_OUTPUT"
+          else
+            echo "siap=1" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Pasang ke Apps Script dan perbarui deployment
+        if: steps.cek.outputs.siap == '1'
+        env:
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+          GAS_SCRIPT_ID: ${{ vars.GAS_SCRIPT_ID }}
+          GAS_DEPLOYMENT_ID: ${{ vars.GAS_DEPLOYMENT_ID }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s' "$CLASPRC_JSON" > "$HOME/.clasprc.json"
+          printf '{"scriptId":"%s","rootDir":"apps-script"}' "$GAS_SCRIPT_ID" > .clasp.json
+          # ID deployment: dari variabel, atau dari URL /exec di config.js (bukan rahasia).
+          DEP="${GAS_DEPLOYMENT_ID:-$(grep -o 'macros/s/[A-Za-z0-9_-]*' config.js | head -1 | cut -d/ -f3)}"
+          if [ -z "$DEP" ]; then echo "::error::ID deployment tidak ditemukan"; exit 1; fi
+          npx --yes @google/clasp@2.4.2 push --force
+          npx --yes @google/clasp@2.4.2 deploy --deploymentId "$DEP" --description "GitHub ${GITHUB_SHA::7}"
+          rm -f "$HOME/.clasprc.json" .clasp.json

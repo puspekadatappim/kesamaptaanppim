@@ -641,10 +641,13 @@ const OPENAI_KOMPATIBEL = {
   groq: { judul: 'Groq', url: 'https://api.groq.com/openai/v1/chat/completions', kunci: 'GROQ_API_KEY', model: 'GROQ_MODEL',
     // Groq menghitung max_tokens ke limit token per menit; 4.000 cukup untuk ±40 baris. Mode berpikir Qwen dimatikan (hemat token & waktu).
     bawaan: 'meta-llama/llama-4-scout-17b-16e-instruct', maksToken: 4000, ekstra: { reasoning_effort: 'none' } },
+  // Gateway Experiential Labs: kirim body minimal (model + messages); parameter sampling bisa membuat rute gagal (502 all_routes_failed).
+  explabs: { judul: 'Experiential Labs', url: 'https://api.experientiallabs.ai/v1/chat/completions', kunci: 'EXPLABS_API_KEY', model: 'EXPLABS_MODEL',
+    bawaan: 'qwen3.8-27b', minimal: true },
   github: { judul: 'GitHub Models', url: 'https://models.github.ai/inference/chat/completions', kunci: 'GITHUB_MODELS_TOKEN', model: 'GITHUB_MODEL',
     bawaan: 'openai/gpt-4.1-mini', maksToken: 4000 }, // tingkat gratis GitHub Models membatasi keluaran ±4.000 token
 };
-const AI_URUTAN = ['cloudflare', 'groq', 'github', 'gemini'];
+const AI_URUTAN = ['cloudflare', 'explabs', 'groq', 'github', 'gemini'];
 const CF_MAKS_TOKEN_KELUAR = 12000; // cukup untuk ±40 baris; jawaban terpotong tidak bisa dibaca
 const AI_COBA = 2; // gangguan jaringan sesaat (mis. "Address unavailable") dicoba ulang sekali bila tidak ada AI cadangan
 const AI_JEDA_MS = 2000;
@@ -941,7 +944,13 @@ function daftarAi_() {
     .filter((x) => AI_URUTAN.indexOf(x) >= 0);
   const daftar = [];
   const tambah = (ai) => { if (ai && !daftar.some((x) => x.kunci === ai.kunci)) daftar.push(ai); };
-  tambah(aiDari_(props, utama));
+  // Penyedia format OpenAI boleh berisi beberapa model, mis. EXPLABS_MODEL = "anthropic/claude-…, qwen3.8-27b": dicoba berurutan.
+  const tambahSemua = (nama) => {
+    const o = OPENAI_KOMPATIBEL[nama];
+    const model = o ? String(props.getProperty(o.model) || o.bawaan).split(/[\s,;]+/).filter(Boolean) : [''];
+    model.forEach((m) => tambah(aiDari_(props, nama, m)));
+  };
+  tambahSemua(utama);
   if (!daftar.length) {
     throw fail_('setup', utama === 'cloudflare'
       ? 'Cloudflare belum diatur. Isi CF_ACCOUNT_ID dan CF_API_TOKEN di Apps Script: Setelan proyek > Properti skrip.'
@@ -951,7 +960,7 @@ function daftarAi_() {
   const modelKedua = (nama) => props.getProperty(nama === 'cloudflare' ? 'CF_MODEL_CADANGAN' : 'GEMINI_MODEL_CADANGAN');
   tambah(modelKedua(utama) && aiDari_(props, utama, modelKedua(utama)));
   cadangan.forEach((nama) => {
-    tambah(aiDari_(props, nama));
+    tambahSemua(nama);
     tambah(modelKedua(nama) && aiDari_(props, nama, modelKedua(nama)));
   });
   return daftar;
@@ -1161,10 +1170,7 @@ function panggilOpenAi_(ai, prompt, mime, data, skema, coba) {
         { type: 'text', text: prompt + '\nJawab HANYA dengan satu objek JSON valid (tanpa teks lain), semua kolom wajib ada, dengan bentuk persis seperti contoh ini:\n' + JSON.stringify(contohSkema_(skema)) },
         { type: 'image_url', image_url: { url: 'data:' + mime + ';base64,' + data } },
       ] }],
-      response_format: { type: 'json_object' },
-      temperature: 0,
-      max_tokens: ai.maksToken,
-    }, ekstra || {})),
+    }, prop.minimal ? {} : { response_format: { type: 'json_object' }, temperature: 0, max_tokens: ai.maksToken }, ekstra || {})),
   }, judul, coba);
   let ekstra = prop.ekstra;
   let res;
@@ -1193,7 +1199,7 @@ function panggilOpenAi_(ai, prompt, mime, data, skema, coba) {
     if (code === 404) throw fail_('ai', 'Model ' + ai.model + ' tidak ada di ' + judul + '. Isi ' + prop.model + ' dengan model yang bisa membaca gambar.');
     if (code === 413) throw fail_('bad_request', 'Foto terlalu besar untuk ' + judul + ' (' + pesan.slice(0, 120) + ').');
     if (code >= 400 && code < 500) throw fail_('ai', judul + ' menolak permintaan: ' + pesan);
-    throw fail_('ai', 'Layanan ' + judul + ' sedang bermasalah.');
+    throw fail_('ai', 'Layanan ' + judul + ' sedang bermasalah (' + pesan.slice(0, 120) + ').');
   }
   const pilihan = (body.choices || [])[0] || {};
   const msg = pilihan.message || {};
@@ -1278,13 +1284,14 @@ function cocokkanFoto_(jenis, kelompok, hasil) {
 function cekAI() {
   const teks = 'Jawab satu kata: siap';
   let kode = 0;
+  const dilist = {};
   daftarAi_().forEach((ai, i) => {
     let res;
     try {
       res = OPENAI_KOMPATIBEL[ai.nama]
       ? UrlFetchApp.fetch(ai.url, {
         method: 'post', contentType: 'application/json', headers: { Authorization: 'Bearer ' + ai.token }, muteHttpExceptions: true,
-        payload: JSON.stringify({ model: ai.model, messages: [{ role: 'user', content: teks }], max_tokens: 64 }),
+        payload: JSON.stringify(Object.assign({ model: ai.model, messages: [{ role: 'user', content: teks }] }, OPENAI_KOMPATIBEL[ai.nama].minimal ? {} : { max_tokens: 64 })),
       })
       : ai.nama === 'cloudflare'
       ? UrlFetchApp.fetch(urlCloudflare_(ai), {
@@ -1300,7 +1307,10 @@ function cekAI() {
       return;
     }
     Logger.log((i ? 'CADANGAN ' + i : 'UTAMA') + ' ' + ai.label + ' menjawab HTTP ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 200));
-    if (res.getResponseCode() === 404 && OPENAI_KOMPATIBEL[ai.nama]) logModelOpenAi_(ai);
+    if (OPENAI_KOMPATIBEL[ai.nama] && (res.getResponseCode() === 404 || (ai.nama === 'explabs' && !dilist[ai.nama]))) {
+      dilist[ai.nama] = true;
+      logModelOpenAi_(ai);
+    }
     if (i === 0) kode = res.getResponseCode();
   });
   return kode;
@@ -1317,7 +1327,7 @@ function logModelOpenAi_(ai) {
       const masuk = m.supported_input_modalities || m.input_modalities || (m.architecture && m.architecture.input_modalities) || [];
       return String(m.id) + (masuk.indexOf('image') >= 0 ? ' [gambar]' : '');
     });
-    Logger.log('   Model tersedia di ' + o.judul + ' (isi ' + o.model + ' dengan model yang bisa membaca gambar): ' + daftar.join(', '));
+    Logger.log('   Model tersedia di ' + o.judul + ' (isi ' + o.model + ' dengan satu atau beberapa model yang bisa membaca gambar, pisahkan koma): ' + daftar.join(', '));
   } catch (e) {
     Logger.log('   Daftar model ' + o.judul + ' tidak bisa diambil.');
   }

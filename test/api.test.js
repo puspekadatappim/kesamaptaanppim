@@ -777,6 +777,31 @@ test('foto.baca: limit token per menit Groq ditunggu lalu dicoba lagi; server ya
   assert.match(foto().error, /tidak melayani permintaan.*"OK".*GITHUB_MODELS_TOKEN/);
 });
 
+test('foto.baca lewat Experiential Labs: body minimal (model + messages), kunci dari EXPLABS_API_KEY', () => {
+  const { g, foto } = siapFoto();
+  g.props.set('EXPLABS_API_KEY', 'xk');
+  g.props.set('AI_PENYEDIA', 'explabs');
+  const isi = JSON.stringify({ kualitas: 'jelas', baris: [{ noDada: '2', jumlahX: '3', kelebihanJarak: '320', keterangan: '', yakin: 'tinggi' }] });
+  g.net.handler = () => ({ code: 200, body: { choices: [{ message: { content: isi }, finish_reason: 'stop' }] } });
+  const r = foto();
+  assert.equal(r.ok, true, r.error);
+  assert.match(r.data.ai, /^Experiential Labs qwen3.8-27b/);
+  const c = g.net.calls[0];
+  assert.equal(c.url, 'https://api.experientiallabs.ai/v1/chat/completions');
+  assert.equal(c.opts.headers.Authorization, 'Bearer xk');
+  assert.deepEqual(Object.keys(JSON.parse(c.opts.payload)), ['model', 'messages'], 'tanpa temperature/max_tokens/response_format');
+  g.net.handler = () => ({ code: 502, body: { error: { message: 'all_routes_failed' } } });
+  assert.match(foto().error, /all_routes_failed/);
+  g.props.set('EXPLABS_MODEL', 'anthropic/claude-x, qwen3.8-27b');
+  g.net.calls.length = 0;
+  g.net.handler = (url, opts) => (JSON.parse(opts.payload).model === 'anthropic/claude-x'
+    ? { code: 502, body: { error: { message: 'all_routes_failed' } } }
+    : { code: 200, body: { choices: [{ message: { content: isi } }] } });
+  const r2 = foto();
+  assert.equal(r2.ok, true, r2.error);
+  assert.deepEqual(g.net.calls.map((c) => JSON.parse(c.opts.payload).model), ['anthropic/claude-x', 'qwen3.8-27b'], 'beberapa model dicoba berurutan');
+});
+
 test('simpan dari foto: log ditandai dan oleh diisi testor kelompok yang valid', () => {
   const { g, admin, keg, add } = siapFoto();
   const t = admin('testor.add', { kegiatanId: keg.id, rows: [{ nama: 'Budi', nip: '1', pos: 'A', warna: 'Merah' }, { nama: 'Sri', nip: '2', pos: 'B1', warna: 'Merah' }] }).data;
