@@ -802,6 +802,24 @@ test('foto.baca lewat Experiential Labs: body minimal (model + messages), kunci 
   assert.deepEqual(g.net.calls.map((c) => JSON.parse(c.opts.payload).model), ['anthropic/claude-x', 'qwen3.8-27b'], 'beberapa model dicoba berurutan');
 });
 
+test('foto.baca: 402 di Experiential Labs melewati model lain di akun itu, alasan gagal ikut dikirim bersama hasil cadangan', () => {
+  const { g, foto } = siapFoto();
+  g.props.set('EXPLABS_API_KEY', 'xk');
+  g.props.set('EXPLABS_MODEL', 'claude-haiku-5.5, gemini-flash-latest');
+  g.props.set('GROQ_API_KEY', 'gq');
+  g.props.set('AI_PENYEDIA', 'explabs');
+  const isi = JSON.stringify({ kualitas: 'jelas', baris: [{ noDada: '1', jumlahX: '4', kelebihanJarak: '325', keterangan: '', yakin: 'tinggi' }] });
+  g.net.handler = (url) => (url.includes('experiential')
+    ? { code: 402, body: { error: { message: 'Verify with a payment method to unlock your account (a temporary $1 hold, released, not charged): add one at https://platform.experientiallabs.ai/credits?add-card=1 -- everything else' } } }
+    : { code: 200, body: { choices: [{ message: { content: isi } }] } });
+  const r = foto();
+  assert.equal(r.ok, true, r.error);
+  assert.equal(g.net.calls.filter((c) => c.url.includes('experiential')).length, 1, 'model kedua di akun yang sama dilewati');
+  assert.match(r.data.ai, /^Groq/);
+  assert.equal(r.data.gagalAi.length, 1);
+  assert.match(r.data.gagalAi[0], /claude-haiku-5\.5: Experiential Labs: akun belum diverifikasi/);
+});
+
 test('simpan dari foto: log ditandai dan oleh diisi testor kelompok yang valid', () => {
   const { g, admin, keg, add } = siapFoto();
   const t = admin('testor.add', { kegiatanId: keg.id, rows: [{ nama: 'Budi', nip: '1', pos: 'A', warna: 'Merah' }, { nama: 'Sri', nip: '2', pos: 'B1', warna: 'Merah' }] }).data;

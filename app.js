@@ -1812,6 +1812,8 @@ function pilihKelompokHtml(d) {
     `<button type="button" data-aksi="cocok">Cocokkan</button></div>`;
 }
 const FOTO_RAGU = { lariPutaran: 'di luar 1–5 (jangan hitung kotak yang hanya dilewati garis)', lariLebih: 'di luar 0–599 m', pushUp: 'di luar kisaran umum 5–60', sitUp: 'di luar kisaran umum 5–60', shuttle: 'di luar kisaran umum 13–32 dtk' };
+/** Kolom yang di sistem sudah terisi tetapi dibaca AI dengan angka lain. */
+const bentrokFoto = (r, kolom, p) => kolom.map(([f]) => f).filter((f) => r.nilai[f] !== undefined && p[f] !== undefined && p[f] !== null && p[f] !== '' && r.nilai[f] !== p[f]);
 function tabelHasilHtml(h, kurangJelas) {
   const kolom = FOTO_KOLOM[h.jenis];
   const baris = h.baris.map((r) => {
@@ -1819,17 +1821,20 @@ function tabelHasilHtml(h, kurangJelas) {
     const p = effective(r.pesertaId) || {};
     const isi = kolom.some(([f]) => r.nilai[f] !== undefined);
     const beda = kolom.some(([f]) => r.nilai[f] !== undefined && r.nilai[f] !== p[f]);
-    const centang = !kurangJelas && isi && beda && r.yakin !== 'rendah' && !r.salah.length;
-    const sel = kolom.map(([f, label, bulat]) => `<td class="${r.salah.includes(f) ? 'salah' : ragu.includes(f) ? 'ragu' : ''}"${ragu.includes(f) ? ` title="Perlu dicek: ${esc(FOTO_RAGU[f] || '')}"` : ''}><input data-f="${f}" inputmode="${bulat ? 'numeric' : 'decimal'}" value="${esc(r.nilai[f] ?? '')}" aria-label="${esc(label)} nomor ${esc(r.noDada)}"><small>sistem: ${esc(p[f] ?? '–')}</small>${f === 'lariLebih' && r.lebihTeks && r.lebihTeks !== String(r.nilai[f] ?? '') ? `<small class="tertulis">tertulis: ${esc(r.lebihTeks)}</small>` : ''}</td>`).join('');
+    // Nilai yang sudah ada di sistem tidak ditimpa diam-diam: bila AI membaca angka lain, sel ditandai dan baris tidak dicentang otomatis.
+    const bentrok = bentrokFoto(r, kolom, p);
+    const centang = !kurangJelas && isi && beda && !bentrok.length && r.yakin !== 'rendah' && !r.salah.length;
+    const sel = kolom.map(([f, label, bulat]) => `<td class="${r.salah.includes(f) ? 'salah' : ragu.includes(f) || bentrok.includes(f) ? 'ragu' : ''}"${ragu.includes(f) ? ` title="Perlu dicek: ${esc(FOTO_RAGU[f] || '')}"` : bentrok.includes(f) ? ' title="Berbeda dengan nilai yang sudah tersimpan di sistem"' : ''}><input data-f="${f}" inputmode="${bulat ? 'numeric' : 'decimal'}" value="${esc(r.nilai[f] ?? '')}" aria-label="${esc(label)} nomor ${esc(r.noDada)}"><small>sistem: ${esc(p[f] ?? '–')}</small>${f === 'lariLebih' && r.lebihTeks && r.lebihTeks !== String(r.nilai[f] ?? '') ? `<small class="tertulis">tertulis: ${esc(r.lebihTeks)}</small>` : ''}</td>`).join('');
     return `<tr data-id="${esc(r.pesertaId)}"><td><input type="checkbox" data-pilih ${centang ? 'checked' : ''} aria-label="Simpan nomor ${esc(r.noDada)}"></td><td>${bib(p.noDada ? p : { warna: h.warna, noDada: r.noDada })}</td>` +
-      `<td class="name">${esc(r.nama)}${r.keterangan ? `<br><small>Ket: ${esc(r.keterangan)}</small>` : ''}${ragu.length ? `<br><small class="ragu-ket">Cek: ${ragu.map((f) => esc(FOTO_RAGU[f] || f)).join('; ')}</small>` : ''}</td>${sel}<td><span class="yakin yakin-${esc(r.yakin)}">${esc(r.yakin)}</span></td></tr>`;
+      `<td class="name">${esc(r.nama)}${r.keterangan ? `<br><small>Ket: ${esc(r.keterangan)}</small>` : ''}${ragu.length ? `<br><small class="ragu-ket">Cek: ${ragu.map((f) => esc(FOTO_RAGU[f] || f)).join('; ')}</small>` : ''}${bentrok.length ? '<br><small class="ragu-ket">Beda dengan nilai di sistem: tidak dicentang otomatis</small>' : ''}</td>${sel}<td><span class="yakin yakin-${esc(r.yakin)}">${esc(r.yakin)}</span></td></tr>`;
   }).join('');
   const testor = FOTO_POS[h.jenis].map((pos) => { const t = S.tugas.find((x) => x.id === testorIdKelompok(pos, h.warna)); return t ? `${POS[pos].label}: ${esc(t.nama)}` : ''; }).filter(Boolean).join(' · ');
   const peringatan = [
     h.hilang.length ? `Tidak terbaca: nomor ${h.hilang.map((x) => esc(x.noDada)).join(', ')}.` : '',
     h.asing.length ? `Bukan anggota kelompok ini (diabaikan): ${h.asing.map(esc).join(', ')}.` : '',
     h.baris.some((r) => r.salah.length) ? 'Kotak merah = angka di luar batas wajar, perbaiki atau kosongkan.' : '',
-    h.baris.some((r) => (r.ragu || []).length) ? 'Kotak kuning = angka tidak biasa (atau hitungan kotak X tidak cocok); cocokkan dengan gambar.' : '',
+    h.baris.some((r) => (r.ragu || []).length || bentrokFoto(r, kolom, effective(r.pesertaId) || {}).length) ? 'Kotak kuning = angka tidak biasa atau berbeda dengan nilai yang sudah tersimpan; cocokkan dengan gambar.' : '',
+    (h.gagalAi || []).length ? `AI sebelumnya gagal: ${h.gagalAi.map(esc).join(' | ')}` : '',
     h.catatan ? `Catatan AI: ${esc(h.catatan)}` : '',
   ].filter(Boolean).map((t) => `<li>${t}</li>`).join('');
   return (peringatan ? `<ul class="foto-peringatan">${peringatan}</ul>` : '') +
@@ -1885,7 +1890,7 @@ async function cocokkanUlang(it, el) {
   try {
     const mentah = (it.hasil && it.hasil.mentah) || [];
     const h0 = it.hasil || {};
-    terimaHasil(it, { ...(await Api.call('foto.cocokkan', { pin: pin(), kegiatanId: S.kid, ...k, mentah, catatan: h0.catatan || '', kualitas: h0.kualitas || '', masalah: h0.masalah || '' })), ai: h0.ai, cadangan: h0.cadangan });
+    terimaHasil(it, { ...(await Api.call('foto.cocokkan', { pin: pin(), kegiatanId: S.kid, ...k, mentah, catatan: h0.catatan || '', kualitas: h0.kualitas || '', masalah: h0.masalah || '' })), ai: h0.ai, cadangan: h0.cadangan, gagalAi: h0.gagalAi });
     renderKartu(it);
     renderFotoBar();
     fotoMsg(it.status === 'ok' ? `${it.label}: dicocokkan ke gelombang ${it.hasil.gelombang} ${it.hasil.warna}.` : it.pesan);

@@ -696,6 +696,7 @@ function bacaFoto_(req) {
   const out = hasilKelompok_(req.kegiatanId, det, mentahFoto_(hasil), catatan, mutuFoto_(hasil));
   out.ai = baca.label;
   out.cadangan = baca.cadangan;
+  out.gagalAi = baca.gagal;
   return out;
 }
 
@@ -718,7 +719,7 @@ function bacaDenganAi_(daftar, prompt, mime, gambar, jenisSkema) {
         : ai.nama === 'gemini' ? panggilGemini_(ai.key, ai.model, prompt, mime, gambar, skemaFoto_(jenisSkema, 'gemini'), coba)
         : panggilOpenAi_(ai, prompt, mime, gambar, skemaFoto_(jenisSkema, 'json'), coba);
       if (Date.now() - t0 > AI_LAMA_MS && urut.length > 1) cache.put(ai.kunci, 'lambat', AI_ISTIRAHAT_DTK);
-      return { hasil: hasil, label: ai.label, cadangan: ai !== daftar[0] };
+      return { hasil: hasil, label: ai.label, cadangan: ai !== daftar[0], gagal: galat.map((g) => g.label + ': ' + g.pesan.slice(0, 110)) };
     } catch (e) {
       const pesan = String((e && e.message) || e);
       console.error('AI ' + ai.label + ' gagal: ' + pesan);
@@ -735,7 +736,7 @@ function bacaDenganAi_(daftar, prompt, mime, gambar, jenisSkema) {
     .forEach((ai) => galat.push({ label: ai.label, code: 'busy', pesan: 'kuota harian habis (dilewati sampai 07.00 WIB)' }));
   if (galat.length === 1) throw fail_(galat[0].code, galat[0].pesan);
   const semuaLimit = galat.length && galat.every((g) => g.code === 'busy');
-  throw fail_(semuaLimit ? 'busy' : 'ai', 'Semua AI gagal. ' + galat.map((g) => g.label + ': ' + g.pesan).join(' | ').slice(0, 400));
+  throw fail_(semuaLimit ? 'busy' : 'ai', 'Semua AI gagal. ' + galat.map((g) => g.label + ': ' + g.pesan.slice(0, 110)).join(' | ').slice(0, 900));
 }
 
 /** Penilaian AI atas kejelasan gambar: { kualitas: 'jelas'|'kurang', masalah }. */
@@ -1195,6 +1196,11 @@ function panggilOpenAi_(ai, prompt, mime, data, skema, coba) {
     const pesan = String(g.message || (typeof body.error === 'string' ? body.error : '') || 'HTTP ' + code).slice(0, 200);
     console.error(judul + ' gagal ' + code + ': ' + pesan);
     if (code === 429) throw fail_('busy', 'Limit ' + judul + ' tercapai (' + pesan.slice(0, 140) + ').');
+    if (code === 402) { // saldo habis / akun belum diverifikasi: berlaku untuk semua model di akun ini
+      const e = fail_('busy', judul + ': akun belum diverifikasi atau saldo habis (HTTP 402). ' + pesan.slice(0, 80));
+      e.kuotaAkun = true;
+      throw e;
+    }
     if (code === 401 || code === 403) throw fail_('ai', judul + ' menolak token (periksa ' + prop.kunci + '): ' + pesan);
     if (code === 404) throw fail_('ai', 'Model ' + ai.model + ' tidak ada di ' + judul + '. Isi ' + prop.model + ' dengan model yang bisa membaca gambar.');
     if (code === 413) throw fail_('bad_request', 'Foto terlalu besar untuk ' + judul + ' (' + pesan.slice(0, 120) + ').');
