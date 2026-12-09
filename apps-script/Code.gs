@@ -644,10 +644,13 @@ const OPENAI_KOMPATIBEL = {
   // Gateway Experiential Labs: kirim body minimal (model + messages); parameter sampling bisa membuat rute gagal (502 all_routes_failed).
   explabs: { judul: 'Experiential Labs', url: 'https://api.experientiallabs.ai/v1/chat/completions', kunci: 'EXPLABS_API_KEY', model: 'EXPLABS_MODEL',
     bawaan: 'qwen3.8-27b', minimal: true },
+  // NVIDIA (build.nvidia.com): body tanpa response_format (tidak semua model menerimanya); max_tokens wajib karena bawaannya kecil.
+  nvidia: { judul: 'NVIDIA', url: 'https://integrate.api.nvidia.com/v1/chat/completions', kunci: 'NVIDIA_API_KEY', model: 'NVIDIA_MODEL',
+    bawaan: 'meta/llama-4-maverick-17b-128e-instruct', badan: { max_tokens: 4000, temperature: 0.1 } },
   github: { judul: 'GitHub Models', url: 'https://models.github.ai/inference/chat/completions', kunci: 'GITHUB_MODELS_TOKEN', model: 'GITHUB_MODEL',
     bawaan: 'openai/gpt-4.1-mini', maksToken: 4000 }, // tingkat gratis GitHub Models membatasi keluaran ±4.000 token
 };
-const AI_URUTAN = ['cloudflare', 'explabs', 'groq', 'github', 'gemini'];
+const AI_URUTAN = ['cloudflare', 'explabs', 'nvidia', 'groq', 'github', 'gemini'];
 const CF_MAKS_TOKEN_KELUAR = 12000; // cukup untuk ±40 baris; jawaban terpotong tidak bisa dibaca
 const AI_COBA = 2; // gangguan jaringan sesaat (mis. "Address unavailable") dicoba ulang sekali bila tidak ada AI cadangan
 const AI_JEDA_MS = 2000;
@@ -1171,7 +1174,7 @@ function panggilOpenAi_(ai, prompt, mime, data, skema, coba) {
         { type: 'text', text: prompt + '\nJawab HANYA dengan satu objek JSON valid (tanpa teks lain), semua kolom wajib ada, dengan bentuk persis seperti contoh ini:\n' + JSON.stringify(contohSkema_(skema)) },
         { type: 'image_url', image_url: { url: 'data:' + mime + ';base64,' + data } },
       ] }],
-    }, prop.minimal ? {} : { response_format: { type: 'json_object' }, temperature: 0, max_tokens: ai.maksToken }, ekstra || {})),
+    }, prop.minimal ? {} : prop.badan || { response_format: { type: 'json_object' }, temperature: 0, max_tokens: ai.maksToken }, ekstra || {})),
   }, judul, coba);
   let ekstra = prop.ekstra;
   let res;

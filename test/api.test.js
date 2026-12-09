@@ -820,6 +820,28 @@ test('foto.baca: 402 di Experiential Labs melewati model lain di akun itu, alasa
   assert.match(r.data.gagalAi[0], /claude-haiku-5\.5: Experiential Labs: akun belum diverifikasi/);
 });
 
+test('foto.baca lewat NVIDIA: kunci NVIDIA_API_KEY, tanpa response_format, max_tokens diisi, model bisa diganti', () => {
+  const { g, foto } = siapFoto();
+  g.props.set('NVIDIA_API_KEY', 'nvapi-x');
+  g.props.set('AI_PENYEDIA', 'nvidia');
+  const isi = JSON.stringify({ kualitas: 'jelas', baris: [{ noDada: '1', jumlahX: '4', kelebihanJarak: '325', keterangan: '', yakin: 'tinggi' }] });
+  g.net.handler = () => ({ code: 200, body: { choices: [{ message: { content: 'Berikut hasilnya:\n```json\n' + isi + '\n```' }, finish_reason: 'stop' }] } });
+  const r = foto();
+  assert.equal(r.ok, true, r.error);
+  assert.deepEqual(r.data.baris[0].nilai, { lariPutaran: 4, lariLebih: 325 });
+  assert.match(r.data.ai, /^NVIDIA llama-4-maverick/);
+  const c = g.net.calls[0];
+  assert.equal(c.url, 'https://integrate.api.nvidia.com/v1/chat/completions');
+  assert.equal(c.opts.headers.Authorization, 'Bearer nvapi-x');
+  const b = JSON.parse(c.opts.payload);
+  assert.equal(b.response_format, undefined);
+  assert.equal(b.max_tokens, 4000);
+  g.props.set('NVIDIA_MODEL', 'google/gemma-3-27b-it, meta/llama-4-maverick-17b-128e-instruct');
+  g.net.calls.length = 0;
+  foto();
+  assert.equal(JSON.parse(g.net.calls[0].opts.payload).model, 'google/gemma-3-27b-it');
+});
+
 test('simpan dari foto: log ditandai dan oleh diisi testor kelompok yang valid', () => {
   const { g, admin, keg, add } = siapFoto();
   const t = admin('testor.add', { kegiatanId: keg.id, rows: [{ nama: 'Budi', nip: '1', pos: 'A', warna: 'Merah' }, { nama: 'Sri', nip: '2', pos: 'B1', warna: 'Merah' }] }).data;

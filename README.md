@@ -65,6 +65,10 @@ yang bisa membaca gambar (lihat daftar *Vision* di dokumentasi Groq).
 Model bawaan `qwen3.8-27b` (gratis saat promosi). `EXPLABS_MODEL` boleh berisi beberapa model dipisah koma (mis. model Claude lalu
 Qwen), dicoba berurutan; pakai id persis dari daftar model yang ditampilkan `cekAI`. Permintaan dikirim minimal (model + messages) sesuai ketentuan gateway.
 
+**NVIDIA (gratis dengan kredit, cadangan)**: buat kunci di [build.nvidia.com](https://build.nvidia.com) (*Get API Key*, diawali `nvapi-`),
+isi Properti skrip `NVIDIA_API_KEY`. Model bawaan `meta/llama-4-maverick-17b-128e-instruct`; `NVIDIA_MODEL` boleh berisi beberapa
+model yang bisa membaca gambar dipisah koma (id persis dari halaman model NVIDIA, mis. `google/gemma-3-27b-it`).
+
 **GitHub Models (gratis, cadangan)**: di GitHub buka **Settings → Developer settings → Personal access tokens → Fine-grained tokens →
 Generate new token**, beri izin **Models: Read-only** saja, lalu isi Properti skrip `GITHUB_MODELS_TOKEN`. Model bawaan
 `openai/gpt-4.1-mini`; ganti lewat `GITHUB_MODEL` bila perlu. Batas harian tingkat gratisnya kecil, cukup untuk cadangan.
