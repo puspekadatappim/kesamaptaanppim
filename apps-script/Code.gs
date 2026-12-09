@@ -1207,7 +1207,7 @@ function panggilOpenAi_(ai, prompt, mime, data, skema, coba) {
       throw e;
     }
     if (code === 401 || code === 403) throw fail_('ai', judul + ' menolak token (periksa ' + prop.kunci + '): ' + pesan);
-    if (code === 404) throw fail_('ai', 'Model ' + ai.model + ' tidak ada di ' + judul + '. Isi ' + prop.model + ' dengan model yang bisa membaca gambar.');
+    if (code === 404 || code === 410) throw fail_('ai', 'Model ' + ai.model + (code === 410 ? ' sudah dipensiunkan' : ' tidak ada') + ' di ' + judul + '. Isi ' + prop.model + ' dengan model yang bisa membaca gambar (lihat daftar di log cekAI).');
     if (code === 413) throw fail_('bad_request', 'Foto terlalu besar untuk ' + judul + ' (' + pesan.slice(0, 120) + ').');
     if (code >= 400 && code < 500) throw fail_('ai', judul + ' menolak permintaan: ' + pesan);
     throw fail_('ai', 'Layanan ' + judul + ' sedang bermasalah (' + pesan.slice(0, 120) + ').');
@@ -1318,7 +1318,7 @@ function cekAI() {
       return;
     }
     Logger.log((i ? 'CADANGAN ' + i : 'UTAMA') + ' ' + ai.label + ' menjawab HTTP ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 200));
-    if (OPENAI_KOMPATIBEL[ai.nama] && (res.getResponseCode() === 404 || (ai.nama === 'explabs' && !dilist[ai.nama]))) {
+    if (OPENAI_KOMPATIBEL[ai.nama] && (res.getResponseCode() === 404 || res.getResponseCode() === 410 || (ai.nama === 'explabs' && !dilist[ai.nama]))) {
       dilist[ai.nama] = true;
       logModelOpenAi_(ai);
     }
@@ -1336,7 +1336,9 @@ function logModelOpenAi_(ai) {
     const body = JSON.parse(res.getContentText());
     const daftar = (Array.isArray(body) ? body : body.data || []).map((m) => {
       const masuk = m.supported_input_modalities || m.input_modalities || (m.architecture && m.architecture.input_modalities) || [];
-      return String(m.id) + (masuk.indexOf('image') >= 0 ? ' [gambar]' : '');
+      // Daftar tanpa info modalitas (mis. NVIDIA): tebak dari nama model.
+      const tebak = !masuk.length && /(^|[-/_.])(vl|vlm|vision|multimodal|omni|maverick|scout|pixtral)([-/_.]|$)|gemma-3|phi-4-multimodal|nemotron.*vl|kimi-k2\.5/i.test(String(m.id));
+      return String(m.id) + (masuk.indexOf('image') >= 0 ? ' [gambar]' : tebak ? ' [gambar?]' : '');
     });
     Logger.log('   Model tersedia di ' + o.judul + ' (isi ' + o.model + ' dengan satu atau beberapa model yang bisa membaca gambar, pisahkan koma): ' + daftar.join(', '));
   } catch (e) {
