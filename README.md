@@ -66,7 +66,7 @@ Model bawaan `qwen3.8-27b` (gratis saat promosi). `EXPLABS_MODEL` boleh berisi b
 Qwen), dicoba berurutan; pakai id persis dari daftar model yang ditampilkan `cekAI`. Permintaan dikirim minimal (model + messages) sesuai ketentuan gateway.
 
 **NVIDIA (gratis dengan kredit, cadangan)**: buat kunci di [build.nvidia.com](https://build.nvidia.com) (*Get API Key*, diawali `nvapi-`),
-isi Properti skrip `NVIDIA_API_KEY`. Model bawaan `meta/llama-4-maverick-17b-128e-instruct`; `NVIDIA_MODEL` boleh berisi beberapa
+isi Properti skrip `NVIDIA_API_KEY`. Model bawaan `minimaxai/minimax-m3.1-flash` (mode berpikir dimatikan bila didukung); `NVIDIA_MODEL` boleh berisi beberapa
 model yang bisa membaca gambar dipisah koma (id persis dari halaman model NVIDIA, mis. `google/gemma-3-27b-it`).
 
 **GitHub Models (gratis, cadangan)**: di GitHub buka **Settings → Developer settings → Personal access tokens → Fine-grained tokens →

@@ -646,7 +646,8 @@ const OPENAI_KOMPATIBEL = {
     bawaan: 'qwen3.8-27b', minimal: true },
   // NVIDIA (build.nvidia.com): body tanpa response_format (tidak semua model menerimanya); max_tokens wajib karena bawaannya kecil.
   nvidia: { judul: 'NVIDIA', url: 'https://integrate.api.nvidia.com/v1/chat/completions', kunci: 'NVIDIA_API_KEY', model: 'NVIDIA_MODEL',
-    bawaan: 'meta/llama-4-maverick-17b-128e-instruct', badan: { max_tokens: 4000, temperature: 0.1 } },
+    // Model Nemotron/MiniMax berpikir panjang dulu (lambat, jawaban bisa kosong): matikan bila model menerima opsinya.
+    bawaan: 'minimaxai/minimax-m3.1-flash', badan: { max_tokens: 4000, temperature: 0.1 }, ekstra: { chat_template_kwargs: { enable_thinking: false } } },
   github: { judul: 'GitHub Models', url: 'https://models.github.ai/inference/chat/completions', kunci: 'GITHUB_MODELS_TOKEN', model: 'GITHUB_MODEL',
     bawaan: 'openai/gpt-4.1-mini', maksToken: 4000 }, // tingkat gratis GitHub Models membatasi keluaran ±4.000 token
 };
@@ -1188,7 +1189,7 @@ function panggilOpenAi_(ai, prompt, mime, data, skema, coba) {
     try { body = JSON.parse(res.getContentText()); } catch (e) { body = null; }
   };
   jalankan();
-  if (code === 400 && ekstra && /reasoning/i.test(JSON.stringify(body))) { ekstra = null; jalankan(); } // model tak mengenal opsi berpikir
+  if (code === 400 && ekstra) { ekstra = null; jalankan(); } // model tak mengenal opsi tambahan (mis. opsi berpikir): kirim tanpa opsi
   const tunggu = code === 429 ? jedaLimit_(body) : 0;
   if (tunggu) { Utilities.sleep(tunggu); jalankan(); } // limit token per menit: tunggu sesuai saran penyedia lalu coba sekali lagi
   if (code === 200 && (!body || !Array.isArray(body.choices))) {
@@ -1214,7 +1215,8 @@ function panggilOpenAi_(ai, prompt, mime, data, skema, coba) {
   }
   const pilihan = (body.choices || [])[0] || {};
   const msg = pilihan.message || {};
-  const isi = msg.content;
+  // Model penalaran kadang mengosongkan content dan menaruh semuanya di reasoning_content: JSON terakhir di sana dipakai.
+  const isi = msg.content || jsonPenalaran_(msg.reasoning_content);
   if (isi && typeof isi === 'object') return isi;
   // Model penalaran (mis. Qwen) bisa menaruh <think>…</think> sebelum JSON; buang agar kurung kurawal di dalamnya tidak terbaca.
   const teks = String(isi || '').replace(/<think>[\s\S]*?(<\/think>|$)/gi, '');
@@ -1227,6 +1229,16 @@ function panggilOpenAi_(ai, prompt, mime, data, skema, coba) {
     if (sebab === 'length') throw fail_('ai', 'Jawaban ' + judul + ' terpotong (batas token).');
     throw fail_('ai', 'Jawaban ' + judul + ' tidak bisa dibaca' + (teks.trim() ? '' : ' (kosong)') + (sebab ? ' [' + sebab + ']' : '') + '.');
   }
+}
+
+/** Objek jawaban terakhir ({"kepala"… atau {"kualitas"…) di dalam teks penalaran; '' bila tidak ada. */
+function jsonPenalaran_(teks) {
+  const t = String(teks || '');
+  let i = -1;
+  const pola = /\{\s*"(kepala|kualitas)"/g;
+  let m;
+  while ((m = pola.exec(t))) i = m.index;
+  return i >= 0 ? t.slice(i) : '';
 }
 
 /** Jeda (ms) dari pesan limit, mis. "Please try again in 12.5s" atau "in 850ms"; 0 bila tidak ada atau lebih dari 45 detik. */
@@ -1302,7 +1314,7 @@ function cekAI() {
       res = OPENAI_KOMPATIBEL[ai.nama]
       ? UrlFetchApp.fetch(ai.url, {
         method: 'post', contentType: 'application/json', headers: { Authorization: 'Bearer ' + ai.token }, muteHttpExceptions: true,
-        payload: JSON.stringify(Object.assign({ model: ai.model, messages: [{ role: 'user', content: teks }] }, OPENAI_KOMPATIBEL[ai.nama].minimal ? {} : { max_tokens: 64 })),
+        payload: JSON.stringify(Object.assign({ model: ai.model, messages: [{ role: 'user', content: teks }] }, OPENAI_KOMPATIBEL[ai.nama].minimal ? {} : { max_tokens: 256 }, OPENAI_KOMPATIBEL[ai.nama].ekstra || {})),
       })
       : ai.nama === 'cloudflare'
       ? UrlFetchApp.fetch(urlCloudflare_(ai), {

@@ -831,13 +831,27 @@ test('foto.baca lewat NVIDIA: kunci NVIDIA_API_KEY, tanpa response_format, max_t
   const r = foto();
   assert.equal(r.ok, true, r.error);
   assert.deepEqual(r.data.baris[0].nilai, { lariPutaran: 4, lariLebih: 325 });
-  assert.match(r.data.ai, /^NVIDIA llama-4-maverick/);
+  assert.match(r.data.ai, /^NVIDIA minimax-m3.1-flash/);
   const c = g.net.calls[0];
   assert.equal(c.url, 'https://integrate.api.nvidia.com/v1/chat/completions');
   assert.equal(c.opts.headers.Authorization, 'Bearer nvapi-x');
   const b = JSON.parse(c.opts.payload);
   assert.equal(b.response_format, undefined);
   assert.equal(b.max_tokens, 4000);
+  assert.deepEqual(b.chat_template_kwargs, { enable_thinking: false });
+  // model menolak opsi berpikir -> dikirim ulang tanpa opsi; jawaban hanya di reasoning_content tetap terbaca
+  const kirim = [];
+  g.net.handler = (url, opts) => {
+    const body = JSON.parse(opts.payload);
+    kirim.push(Boolean(body.chat_template_kwargs));
+    if (body.chat_template_kwargs) return { code: 400, body: { error: { message: 'unexpected field chat_template_kwargs' } } };
+    return { code: 200, body: { choices: [{ message: { content: null, reasoning_content: 'Hitung X baris 1: {"x":1} ... jawaban: ' + isi }, finish_reason: 'stop' }] } };
+  };
+  g.net.calls.length = 0;
+  const r1 = foto();
+  assert.equal(r1.ok, true, r1.error);
+  assert.deepEqual(kirim, [true, false]);
+  assert.deepEqual(r1.data.baris[0].nilai, { lariPutaran: 4, lariLebih: 325 });
   g.props.set('NVIDIA_MODEL', 'google/gemma-3-27b-it, meta/llama-4-maverick-17b-128e-instruct');
   g.net.calls.length = 0;
   foto();
