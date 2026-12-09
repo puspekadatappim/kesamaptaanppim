@@ -47,7 +47,7 @@ PDF hasil scan dirender menjadi gambar di browser memakai pdf.js (Mozilla, Apach
 **Gemini (berbayar)**: isi `GEMINI_API_KEY` dari [Google AI Studio](https://aistudio.google.com/apikey), opsional `GEMINI_MODEL`
 (bawaan `gemini-flash-latest`). Pada tingkat gratis Gemini, Google dapat memakai isi permintaan untuk meningkatkan layanannya.
 
-Bila keduanya terisi, Cloudflare yang dipakai; paksa salah satu dengan `AI_PENYEDIA` = `cloudflare` atau `gemini`.
+Gemini **tidak** ikut cadangan otomatis; pakai hanya bila disebut di `AI_PENYEDIA` atau `AI_CADANGAN`.
 **AI cadangan (otomatis)**: bila AI utama gagal terhubung, kena limit/kuota, galat server, atau jawabannya tak terbaca,
 server langsung mencoba AI berikutnya tanpa tindakan admin. AI yang gagal atau lambat (lebih dari 60 detik) didahului
 cadangannya selama 10 menit, jadi lembar berikutnya tidak menunggu lagi. Kartu hasil menulis AI yang membaca, mis. "dibaca Gemini … (cadangan)".

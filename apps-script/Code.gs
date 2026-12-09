@@ -651,6 +651,8 @@ const OPENAI_KOMPATIBEL = {
     bawaan: 'openai/gpt-4.1-mini', maksToken: 4000 }, // tingkat gratis GitHub Models membatasi keluaran ±4.000 token
 };
 const AI_URUTAN = ['cloudflare', 'explabs', 'nvidia', 'groq', 'github', 'gemini'];
+// Gemini tidak ikut cadangan otomatis (kredit prabayar habis); tetap bisa dipakai bila disebut di AI_PENYEDIA/AI_CADANGAN.
+const AI_CADANGAN_BAWAAN = ['cloudflare', 'explabs', 'nvidia', 'groq', 'github'];
 const CF_MAKS_TOKEN_KELUAR = 12000; // cukup untuk ±40 baris; jawaban terpotong tidak bisa dibaca
 const AI_COBA = 2; // gangguan jaringan sesaat (mis. "Address unavailable") dicoba ulang sekali bila tidak ada AI cadangan
 const AI_JEDA_MS = 2000;
@@ -943,7 +945,7 @@ function daftarAi_() {
   const pilih = String(props.getProperty('AI_PENYEDIA') || '').trim().toLowerCase();
   const utama = pilih || (props.getProperty('CF_API_TOKEN') ? 'cloudflare' : 'gemini');
   if (AI_URUTAN.indexOf(utama) < 0) throw fail_('setup', 'AI_PENYEDIA harus salah satu dari: ' + AI_URUTAN.join(', ') + '.');
-  const lain = AI_URUTAN.filter((x) => x !== utama).join(',');
+  const lain = AI_CADANGAN_BAWAAN.filter((x) => x !== utama).join(',');
   const cadangan = String(props.getProperty('AI_CADANGAN') || lain).toLowerCase().split(/[\s,;]+/)
     .filter((x) => AI_URUTAN.indexOf(x) >= 0);
   const daftar = [];

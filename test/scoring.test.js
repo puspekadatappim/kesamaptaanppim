@@ -99,18 +99,25 @@ test('contoh perhitungan pedoman 6.5.7: A=75, B=75 menghasilkan NKA 75 (B, 3,00)
   assert.equal(h.status, 'lulus');
 });
 
-test('NKA >= 67 tetapi satu materi < 42 wajib ujian ulang materi tersebut', () => {
-  // nA = 39 (2348 m), B semua 95 -> NKA 67
-  const h = G.hitung(peserta({ lariPutaran: 3, lariLebih: 548, pushUp: 42, sitUp: 40, shuttle: 16.4 }));
-  assert.equal(h.nA, 39);
-  assert.equal(h.nka, 67);
+test('NKA >= batas lulus tetapi satu materi < 42 wajib ujian ulang materi tersebut', () => {
+  // lari 3507 m (100), push up 25 (28), sit up 50 (100), shuttle 14,5 (100) -> NKA 88
+  const h = G.hitung(peserta({ lariPutaran: 5, lariLebih: 507, pushUp: 25, sitUp: 50, shuttle: 14.5 }));
+  assert.ok(h.nka >= G.BATAS_LULUS_NKA);
   assert.equal(h.status, 'ulang-materi');
-  assert.deepEqual(h.gagal, ['Garjas A (Lari)']);
+  assert.deepEqual(h.gagal, ['Push Up']);
 });
 
-test('NKA < 67 wajib ujian ulang seluruh materi', () => {
+test('NKA tepat di bawah batas lulus wajib ujian ulang seluruh materi walau semua materi >= 42', () => {
+  // nA = 39 (2348 m), B semua 95 -> NKA 67, di bawah batas 71
+  const h = G.hitung(peserta({ lariPutaran: 3, lariLebih: 548, pushUp: 42, sitUp: 40, shuttle: 16.4 }));
+  assert.equal(h.nka, 67);
+  assert.ok(h.nka < G.BATAS_LULUS_NKA);
+  assert.equal(h.status, 'ulang-semua');
+});
+
+test('NKA rendah wajib ujian ulang seluruh materi', () => {
   const h = G.hitung(peserta({ lariPutaran: 3, lariLebih: 0, pushUp: 38, sitUp: 36, shuttle: 18.4 }));
-  assert.ok(h.nka < 67);
+  assert.ok(h.nka < G.BATAS_LULUS_NKA);
   assert.equal(h.status, 'ulang-semua');
 });
 

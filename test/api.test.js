@@ -638,6 +638,7 @@ test('foto.baca: AI utama gagal/limit langsung pindah ke cadangan, lembar beriku
   g.props.set('CF_ACCOUNT_ID', akun);
   g.props.set('CF_API_TOKEN', 't');
   g.props.set('GEMINI_API_KEY', 'k');
+  g.props.set('AI_CADANGAN', 'gemini'); // Gemini tidak lagi cadangan otomatis
   const isi = JSON.stringify({ kualitas: 'jelas', baris: [{ noDada: '1', jumlahX: '3', kelebihanJarak: '325', keterangan: '', yakin: 'tinggi' }] });
   let cfMati = true;
   g.net.handler = (url) => {
@@ -667,6 +668,7 @@ test('foto.baca: semua AI gagal dilaporkan bersama; semua kena limit jadi busy; 
   g.props.set('CF_ACCOUNT_ID', akun);
   g.props.set('CF_API_TOKEN', 't');
   g.props.set('GEMINI_API_KEY', 'k');
+  g.props.set('AI_CADANGAN', 'gemini'); // Gemini tidak lagi cadangan otomatis
   g.net.handler = (url) => (url.includes('cloudflare') ? { code: 429, body: { success: false, errors: [{ code: 1, message: 'limit' }] } } : { code: 429, body: { error: { message: 'quota' } } });
   const r = foto();
   assert.equal(r.code, 'busy');
@@ -840,6 +842,16 @@ test('foto.baca lewat NVIDIA: kunci NVIDIA_API_KEY, tanpa response_format, max_t
   g.net.calls.length = 0;
   foto();
   assert.equal(JSON.parse(g.net.calls[0].opts.payload).model, 'google/gemma-3-27b-it');
+});
+
+test('foto.baca: Gemini tidak dipakai sebagai cadangan otomatis walau kuncinya terisi', () => {
+  const { g, foto } = siapFoto();
+  g.props.set('CF_ACCOUNT_ID', 'c'.repeat(32));
+  g.props.set('CF_API_TOKEN', 't');
+  g.props.set('GEMINI_API_KEY', 'k');
+  g.net.handler = () => ({ code: 502, body: {} });
+  foto();
+  assert.equal(g.net.calls.some((c) => c.url.includes('generativelanguage')), false);
 });
 
 test('simpan dari foto: log ditandai dan oleh diisi testor kelompok yang valid', () => {
