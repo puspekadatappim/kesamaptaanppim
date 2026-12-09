@@ -5,7 +5,7 @@
   'use strict';
 
   const LARI_PUTARAN_M = 600;
-  const BATAS_LULUS_NKA = 67;
+  const BATAS_LULUS_NKA = 71;
   const BATAS_MATERI = 42;
 
   // Lari 12 menit, Taruna: turun 19 m per poin (3507 untuk nilai 100 sampai 1626 untuk nilai 1).
